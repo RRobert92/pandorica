@@ -5,24 +5,38 @@
 # See LICENSE for details.
 
 """
-Direction-aware endpoint matcher with outlier rejection and confidence.
+Microtubule end matching across a section gap: a search matcher and a join decision.
 
-This is the *enhanced Hungarian* matcher: it keeps a one-to-one Hungarian
-assignment and adds three things on top of a plain assignment:
+Two matchers, for two jobs:
 
-    * **ρ-normalised thresholds** — spatial gates are expressed in units of the
-      median nearest-neighbour spacing ρ, not raw pixels, so they port
-      across voxel sizes. (The legacy matcher hard-coded 500 px.)
-    * **vMF direction term** — tangent agreement enters the cost as a von
-      Mises-Fisher-style likelihood ``1 - |cos Δθ|`` (sign-agnostic, since MT
-      polarity is ambiguous), rather than a linear angle penalty.
-    * **outlier/duplicate rejection** — near-coincident endpoints are deduped
-      and geometric outliers are dropped via a robust rigid-fit residual gate,
-      *before* any warp. Clustered/duplicate correspondences were the Amira
-      whirlpool trigger, so this is the single most important prevention input.
+* :func:`match_sections` — the **search matcher**, used while the alignment is still being
+  found (warp bootstrap, rotation search, seed scoring). An *enhanced Hungarian* assignment
+  with ρ-normalised distance gates (clamped to physical bounds), a sign-agnostic direction
+  term ``1 - |cos Δθ|``, a fold-back gate, and outlier/duplicate rejection *before* any warp
+  (clustered or duplicate correspondences were the Amira whirlpool trigger). Its one-to-one
+  assignment pairs as many ends as the gates allow, which suits a search: more pairs, a
+  better-supported warp.
 
-It also reports a **confidence** record (match fraction, mean cost, shift
-coherence) for the QC gate to threshold.
+* :func:`decide_joins` — the **join decision**, used once the alignment is set. Pairing as
+  many ends as possible is wrong here: many ends near a face are real microtubule ends with
+  no partner. It scores every candidate pair with a likelihood ratio from a two-component
+  mixture (*same microtubule* vs *unrelated end nearby*), fitted per interface by soft
+  expectation-maximisation, so no threshold is tuned to one dataset. A pair is joined only
+  when the model prefers *same microtubule*. The model:
+
+  - offset: a heavy-tailed (Student-t) 2D spread that grows with the two tips' distance from
+    the face, with more slack *along* the microtubule than *sideways* (tips over- or
+    under-extend along the fibre; the sideways offset is alignment error). The ratio is
+    learned per interface, clipped to 1–4;
+  - neighbours: each offset is measured against the mean offset of the neighbouring ends'
+    likely partners, so a shared local residual shift does not count against a pair;
+  - angle: a half-normal on the 3D angle between the two travel directions;
+  - continuation prior: the chance that an end continues at all, per face-distance bin,
+    learned with a Beta prior (a tip 80 nm below the face rarely continues);
+  - background: the local density of candidate ends and their angle histogram.
+
+Both return ``(matches, ref_xy, mov_xy, confidence, id_pairs)`` with a confidence record
+(match fraction, mean cost, shift coherence) for the QC gate.
 """
 
 from typing import Dict, List, Tuple
@@ -58,8 +72,8 @@ def _signed_inplane_cos(d1: np.ndarray, d2: np.ndarray, min_xy: float):
     """Signed in-plane tangent cosine, or ``None`` when either side is near-vertical.
 
     Unlike :func:`_vmf_direction_cost` this keeps the SIGN, so an anti-parallel
-    (fold-back) pair reads negative. ``extract_boundary_endpoints`` orients every
-    tangent +Z-ward (``seg[-1] - seg[0]`` in ascending-Z order on both faces), so a
+    (fold-back) pair reads negative. :func:`mt_endpoints.face_endpoints` orients each
+    direction so that a microtubule crossing the gap reads the same on both faces, so a
     real fiber continuing across the gap has a POSITIVE in-plane cosine; a negative
     one is a fold-back — two different MTs the matcher should not pair. Returns
     ``None`` when either in-plane tangent is shorter than ``min_xy`` (near-vertical:
@@ -456,14 +470,13 @@ def match_sections(
         dedupe → Hungarian → uncross (rung swap) → per-pair smoothness gate
                → rigid-residual outlier rejection
 
-    The two new steps (uncross + smoothness) sit *before* outlier rejection on
-    purpose: they fix wrong correspondences before the rigid fit sees them.
-    The same matches drive both the warp fitter (alignment) and the downstream
-    chain builder (cross-section MT identity), so cleaning them once here
-    benefits both.
+    Uncross and smoothness sit *before* outlier rejection on purpose: they fix wrong
+    correspondences before the rigid fit sees them. These matches drive the alignment
+    (warp search, rotation search, seed scoring); which ends are joined is decided by
+    :func:`decide_joins`.
 
     :param ref_endpoints / mov_endpoints: lists of ``{id, pos, dir}`` (see
-        ``extract_boundary_endpoints`` / ``scale.boundary_landmarks``).
+        :func:`mt_endpoints.face_endpoints`).
     :param rho: median NN spacing of the section (length unit for all gates).
     :param max_dist_rho: ρ-scaled XY distance gate. The *effective* gate is
         ``clip(max_dist_rho * rho, min_dist_A, max_dist_A)`` — pure
@@ -492,7 +505,7 @@ def match_sections(
     :param smoothness_max_tangent_deg: per-pair tangent-vs-tangent gate (deg).
     :param smoothness_max_chord_tangent_deg: per-pair chord-vs-tangent gate
         (deg). Higher = more MT curvature allowed across the cut. The default
-        (45°) is looser than the tangent-vs-tangent gate (30°) so genuinely
+        (60°) is looser than the tangent-vs-tangent gate (45°) so genuinely
         bending MTs survive while sideways-offset misjoins are still rejected.
     :param smoothness_chord_check_rho: minimum chord length (in ρ) for the
         chord–tangent gate to fire. Short chords are noise-dominated and only
@@ -512,9 +525,8 @@ def match_sections(
     """
     ref = dedupe_endpoints(ref_endpoints, rho, dup_frac)
     mov = dedupe_endpoints(mov_endpoints, rho, dup_frac)
-    empty = (np.empty((0, 2)), np.empty((0, 2)))
     if len(ref) == 0 or len(mov) == 0:
-        return [], *empty, _confidence(*empty, [], len(ref), len(mov), rho), []
+        return _result([], ref, mov, rho)
 
     ref_desc = mov_desc = None
     if constellation_weight > 0.0:
@@ -532,7 +544,7 @@ def match_sections(
                         w_const=constellation_weight)
     matches = _assign(cost)
     if not matches:
-        return [], *empty, _confidence(*empty, [], len(ref), len(mov), rho), []
+        return _result([], ref, mov, rho)
 
     matches = uncross_pairs(matches, ref, mov, rho, neighbour_rho=uncross_neighbour_rho,
                             dir_veto_margin=uncross_dir_veto_margin)
@@ -546,17 +558,231 @@ def match_sections(
         chord_check_rho=smoothness_chord_check_rho,
         min_xy=smoothness_min_xy,
     )
-    if not matches:
-        return [], *empty, _confidence(*empty, [], len(ref), len(mov), rho), []
+    if matches:
+        ref_xy = np.array([ref[r]["pos"][:2] for r, _, _ in matches])
+        mov_xy = np.array([mov[c]["pos"][:2] for _, c, _ in matches])
+        keep = reject_outliers(ref_xy, mov_xy, rho, max_resid_rho)
+        matches = [m for m, k in zip(matches, keep) if k]
+    return _result(matches, ref, mov, rho)
 
-    ref_xy = np.array([ref[r]["pos"][:2] for r, _, _ in matches])
-    mov_xy = np.array([mov[c]["pos"][:2] for _, c, _ in matches])
 
-    keep = reject_outliers(ref_xy, mov_xy, rho, max_resid_rho)
-    matches = [m for m, k in zip(matches, keep) if k]
-    ref_xy, mov_xy = ref_xy[keep], mov_xy[keep]
-
+def _result(matches, ref, mov, rho):
+    """``(matches, ref_xy, mov_xy, confidence, id_pairs)`` for indices into ``ref`` / ``mov``."""
+    ref_xy = np.array([ref[r]["pos"][:2] for r, _, _ in matches]).reshape(-1, 2)
+    mov_xy = np.array([mov[c]["pos"][:2] for _, c, _ in matches]).reshape(-1, 2)
     costs = [c for _, _, c in matches]
     conf = _confidence(ref_xy, mov_xy, costs, len(ref), len(mov), rho)
-    id_pairs = [(int(ref[r]["id"]), int(mov[c]["id"]), float(cost)) for r, c, cost in matches]
-    return matches, ref_xy, mov_xy, conf, id_pairs
+    id_pairs = [(int(ref[r]["id"]), int(mov[c]["id"]), float(c_)) for r, c, c_ in matches]
+    return list(matches), ref_xy, mov_xy, conf, id_pairs
+
+
+# --------------------------------------------------------------------------------------------
+# Join decision: a two-component mixture over candidate pairs (same microtubule vs unrelated).
+# Lengths are in Å: they describe microtubule geometry, not the sampling.
+# --------------------------------------------------------------------------------------------
+# Face-distance bins of the continuation prior, given by their lower edges in Å (the last is
+# open-ended), and the prior chance that an end in each bin continues across the gap. The
+# prior counts as this many ends per bin (a Beta prior), so a bin with few ends stays near its
+# prior and a well-populated bin follows the data.
+_FACE_BINS_A = (0.0, 150.0, 300.0, 500.0, 750.0)
+_PRIOR_CONTINUE = (0.8, 0.75, 0.15, 0.05, 0.05)
+_PRIOR_WEIGHT = 20.0
+# Depth bins (sum of both tips' face distances; lower edges in Å, the last open-ended) for
+# fitting how the offset spread grows with depth.
+_DEPTH_BINS_A = (0.0, 150.0, 300.0, 600.0, 1000.0)
+_T_DOF = 4.0              # Student-t degrees of freedom of the offset (heavy tails)
+_EM_ITERATIONS = 15
+_ANGLE_BINS = 12          # background angle histogram
+_MIN_INPLANE = 0.25       # mean in-plane direction shorter than this: no "along" axis
+_ALONG_START, _ALONG_BOUNDS = 2.0, (1.0, 4.0)
+_NEIGHBOUR_SHRINK = 2.0   # pseudo-count pulling the neighbour shift towards zero
+_NEIGHBOUR_START = 2      # EM iteration from which the neighbour shift is used
+
+
+def _offset_distance(disp, along_unit, tilted, ratio):
+    """Offset length with the along-microtubule component divided by ``ratio``."""
+    along = (disp * along_unit).sum(2)
+    side2 = np.maximum((disp ** 2).sum(2) - along ** 2, 0.0)
+    return np.sqrt(side2 + (along / np.where(tilted, ratio, 1.0)) ** 2)
+
+
+def _continuation_log_ratio(ref, mov, rho, search_radius_A, max_angle_deg, neighbour_width_A):
+    """Log likelihood ratio *same microtubule* vs *unrelated* for every (ref, mov) pair.
+
+    Fitted by soft expectation-maximisation on this interface alone. Each end may also have
+    no partner, so the parameters come from all candidates weighted by how likely each is a
+    continuation, not from a hard pairing truncated at a decision boundary.
+
+    :return: ``(log_ratio, along_ratio)``; ``log_ratio`` is ``-inf`` outside the candidate
+        set (in-plane offset above ``search_radius_A`` or 3D angle above ``max_angle_deg``).
+    """
+    n, m = len(ref), len(mov)
+    P = np.array([e["pos"][:2] for e in ref], float)
+    Q = np.array([e["pos"][:2] for e in mov], float)
+    Dr = np.array([e["dir"] for e in ref], float)
+    Dm = np.array([e["dir"] for e in mov], float)
+    Dr /= np.maximum(np.linalg.norm(Dr, axis=1, keepdims=True), 1e-12)
+    Dm /= np.maximum(np.linalg.norm(Dm, axis=1, keepdims=True), 1e-12)
+    za = np.array([e.get("zgap", 0.0) for e in ref], float)
+    zb = np.array([e.get("zgap", 0.0) for e in mov], float)
+
+    disp0 = Q[None, :, :] - P[:, None, :]                        # raw offset ref -> mov
+    angle = np.degrees(np.arccos(np.clip(Dr @ Dm.T, -1.0, 1.0)))  # both directions point +Z
+    depth = za[:, None] + zb[None, :]
+    mean_dir = 0.5 * (Dr[:, None, :2] + Dm[None, :, :2])
+    md_norm = np.linalg.norm(mean_dir, axis=2)
+    tilted = md_norm > _MIN_INPLANE
+    along_unit = np.where(tilted[..., None], mean_dir / np.maximum(md_norm, 1e-9)[..., None], 0.0)
+
+    cand0 = (np.linalg.norm(disp0, axis=2) <= search_radius_A) & (angle <= max_angle_deg)
+    if not cand0.any():
+        return np.full((n, m), -np.inf), _ALONG_START
+
+    # Background: candidate density around each end, and the angle histogram of candidates.
+    area = np.pi * search_radius_A ** 2
+    ln_bg_ref = np.log(np.maximum(cand0.sum(1), 1) / area)
+    ln_bg_mov = np.log(np.maximum(cand0.sum(0), 1) / area)
+    hist, edges = np.histogram(angle[cand0], bins=_ANGLE_BINS, range=(0.0, max_angle_deg),
+                               density=True)
+    ln_bg_angle = np.log(np.maximum(hist, 1e-4))[
+        np.clip(np.digitize(angle, edges) - 1, 0, _ANGLE_BINS - 1)]
+
+    q_prior = np.asarray(_PRIOR_CONTINUE)
+    q = q_prior.copy()
+    bin_a = np.digitize(za, _FACE_BINS_A[1:])   # face-distance bin of every end
+    bin_b = np.digitize(zb, _FACE_BINS_A[1:])
+    n_bins = len(_FACE_BINS_A)
+    total = np.bincount(bin_a, minlength=n_bins) + np.bincount(bin_b, minlength=n_bins)
+    depth_bin = np.digitize(depth, _DEPTH_BINS_A[1:])
+
+    # Neighbour kernel over the reference ends (leave-one-out: zero diagonal).
+    sq = ((P[:, None, :] - P[None, :, :]) ** 2).sum(2)
+    kernel = np.exp(-sq / (2.0 * neighbour_width_A ** 2))
+    np.fill_diagonal(kernel, 0.0)
+
+    s0, kappa, s_angle, ratio = 300.0, 0.2, 12.0, _ALONG_START
+    disp, cand = disp0, cand0
+    dist = _offset_distance(disp, along_unit, tilted, ratio)
+    nu = _T_DOF
+
+    def pair_terms():
+        var = s0 ** 2 + (kappa * depth) ** 2
+        # The along axis of a tilted pair is stretched by ``ratio``; the density keeps unit mass.
+        ln_offset = (-(nu / 2 + 1) * np.log1p(dist ** 2 / (nu * var)) - np.log(2 * np.pi * var)
+                     - np.where(tilted, np.log(ratio), 0.0))
+        ln_angle = -angle ** 2 / (2 * s_angle ** 2) - np.log(np.sqrt(np.pi / 2) * s_angle)
+        return ln_offset + ln_angle - ln_bg_angle
+
+    for it in range(_EM_ITERATIONS):
+        # E-step: responsibilities per reference end (row) and per moving end (column),
+        # each with a "no partner" option, averaged.
+        base = pair_terms()
+        qa, qb = q[bin_a], q[bin_b]
+        wr = np.where(cand, np.exp(np.clip(base - ln_bg_ref[:, None], -50, 50)), 0.0) * qa[:, None]
+        resp_r = wr / ((1 - qa)[:, None] + wr.sum(1, keepdims=True))
+        wc = np.where(cand, np.exp(np.clip(base - ln_bg_mov[None, :], -50, 50)), 0.0) * qb[None, :]
+        resp_c = wc / ((1 - qb)[None, :] + wc.sum(0, keepdims=True))
+        resp = 0.5 * (resp_r + resp_c)
+
+        if it >= _NEIGHBOUR_START:
+            # Offset relative to the neighbours' expected shift (shrunk towards zero).
+            num = kernel @ (resp[..., None] * disp0).sum(1)
+            shift = num / (kernel @ resp.sum(1) + _NEIGHBOUR_SHRINK)[:, None]
+            disp = disp0 - shift[:, None, :]
+            cand = cand0 & (np.linalg.norm(disp, axis=2) <= search_radius_A)
+        if it >= 1:
+            # Along/sideways slack ratio = ratio of the two offset standard deviations.
+            k = cand & tilted
+            if resp[k].sum() > 10:
+                along = (disp * along_unit).sum(2)
+                side2 = np.maximum((disp ** 2).sum(2) - along ** 2, 0.0)
+                ratio = float(np.clip(
+                    np.sqrt((resp[k] * along[k] ** 2).sum()
+                            / max((resp[k] * side2[k]).sum(), 1e-9)),
+                    *_ALONG_BOUNDS))
+        dist = _offset_distance(disp, along_unit, tilted, ratio)
+
+        # M-step: offset spread s(depth)^2 = s0^2 + (kappa * depth)^2, robust (Student-t) fit:
+        # one variance estimate per depth bin, at the bin's weighted mean depth.
+        rows = []
+        for b in range(len(_DEPTH_BINS_A)):
+            k = cand & (depth_bin == b)
+            w = resp[k].sum()
+            if w >= 5:
+                t_w = (nu + 2) / (nu + dist[k] ** 2 / (s0 ** 2 + (kappa * depth[k]) ** 2))
+                rows.append(((resp[k] * depth[k]).sum() / w,
+                             (resp[k] * t_w * dist[k] ** 2).sum() / (2 * w), w))
+        s0_floor2 = (0.05 * rho) ** 2
+        if len(rows) >= 2:
+            rows = np.array(rows)
+            wt = np.sqrt(rows[:, 2])
+            A = np.column_stack([np.ones(len(rows)), rows[:, 0] ** 2]) * wt[:, None]
+            sol, *_ = np.linalg.lstsq(A, rows[:, 1] * wt, rcond=None)
+            s0 = float(np.clip(np.sqrt(max(sol[0], s0_floor2)), 30.0, 600.0))
+            kappa = float(np.clip(np.sqrt(max(sol[1], 1e-4)), 0.0, 1.0))
+        elif rows:
+            # One populated depth bin cannot separate the spread at the face from its growth
+            # with depth: keep kappa and fit the spread at the face.
+            d_bar, v, _ = rows[0]
+            s0 = float(np.clip(np.sqrt(max(v - (kappa * d_bar) ** 2, s0_floor2)), 30.0, 600.0))
+        s_angle = float(np.clip(
+            np.sqrt((resp[cand] * angle[cand] ** 2).sum() / max(resp[cand].sum(), 1e-9)),
+            3.0, 30.0))
+        cont = (np.bincount(bin_a, weights=resp_r.sum(1), minlength=n_bins)
+                + np.bincount(bin_b, weights=resp_c.sum(0), minlength=n_bins))
+        q = np.clip((cont + _PRIOR_WEIGHT * q_prior) / (total + _PRIOR_WEIGHT), 0.02, 0.98)
+
+    qa, qb = q[bin_a], q[bin_b]
+    log_ratio = (pair_terms()
+                 - 0.5 * (ln_bg_ref[:, None] + ln_bg_mov[None, :])
+                 + 0.5 * (np.log(qa / (1 - qa))[:, None] + np.log(qb / (1 - qb))[None, :]))
+    return np.where(cand, log_ratio, -np.inf), ratio
+
+
+def _assign_positive(log_ratio) -> List[Tuple[int, int, float]]:
+    """One-to-one pairs maximising the summed log ratio; pairs with ratio ≤ 1 stay unmatched.
+
+    Every end may stay unmatched at no cost, so this is a maximum-weight matching on the
+    positive scores (a rectangular assignment with non-positive entries set to zero). The
+    returned cost is ``-log_ratio`` (lower = better), as in :func:`match_sections`.
+    """
+    w = np.where(np.isfinite(log_ratio) & (log_ratio > 0), log_ratio, 0.0)
+    if not w.any():
+        return []
+    rows, cols = linear_sum_assignment(w, maximize=True)
+    return [(int(r), int(c), float(-log_ratio[r, c])) for r, c in zip(rows, cols) if w[r, c] > 0]
+
+
+def decide_joins(
+    ref_endpoints: List[Dict],
+    mov_endpoints: List[Dict],
+    rho: float,
+    *,
+    search_radius_A: float = 2500.0,
+    max_angle_deg: float = 60.0,
+    neighbour_width_A: float = 2000.0,
+):
+    """
+    Decide which boundary ends continue across the gap (see the module docstring).
+
+    Call it in the final, already aligned frame: it assumes the remaining offsets are small
+    and smooth. Ends are ``{id, pos, dir, zgap}`` as :func:`mt_endpoints.face_endpoints`
+    returns them; a missing ``zgap`` counts as 0 (the tip on the face). Directions need not
+    be unit length.
+
+    :param rho: endpoint spacing; sets the dedupe radius and a floor on the offset spread.
+    :param search_radius_A: candidate partners lie within this in-plane distance (Å).
+    :param max_angle_deg: and within this 3D angle between travel directions.
+    :param neighbour_width_A: width of the Gaussian neighbourhood for the shared-shift term.
+    :return: ``(matches, ref_xy, mov_xy, confidence, id_pairs)`` as :func:`match_sections`;
+        ``confidence`` also carries ``along_ratio``, the learned along/sideways slack ratio.
+    """
+    ref = dedupe_endpoints(ref_endpoints, rho)
+    mov = dedupe_endpoints(mov_endpoints, rho)
+    if not ref or not mov:
+        return _result([], ref, mov, rho)
+    log_ratio, along_ratio = _continuation_log_ratio(
+        ref, mov, rho, search_radius_A, max_angle_deg, neighbour_width_A)
+    out = _result(_assign_positive(log_ratio), ref, mov, rho)
+    out[3]["along_ratio"] = float(along_ratio)
+    return out

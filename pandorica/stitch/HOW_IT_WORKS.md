@@ -96,9 +96,9 @@ its job:
 flowchart TB
     A[Stack of sections<br/>image volumes + optional MT graphs] --> B[1. COARSE — read the whole-slice move<br/>from the IMAGE:<br/>rotation + shift + stretch]
     B --> C[2. Apply that same move<br/>to the microtubules too]
-    C --> D[3. FINE — bend locally:<br/>microtubules pin the bend where they are,<br/>image features fill the gaps]
+    C --> D[3. FINE, at every cut —<br/>find the real microtubule tips,<br/>search the bend, then decide which tips join;<br/>image features fill the gaps]
     D --> E[4. Check every joint<br/>QC certificate]
-    E -->|all pass| F[Stitched volume]
+    E -->|all pass| F[Stitched volume<br/>+ microtubules joined across the cuts]
     E -->|any fail| G[Flag for review<br/>never silently wrong]
 ```
 
@@ -127,7 +127,9 @@ other face. The right angle has the most agreeing patches.
 Why brute-force every angle? A common shortcut reads the rotation from the
 overall *shape* of the slice. But many slices are round-ish or symmetric, and
 then the shape shortcut gives the wrong answer or none at all. Sweeping every
-angle is slower but never gets fooled by symmetry.
+angle is slower but is far harder to fool. It can still fail on a near-round
+slice with nothing distinctive inside it; the microtubule check described
+later (a low match fraction) catches that case and re-estimates the rotation.
 
 This also settles the **upside-down question** for free. A symmetric slice
 turned 180° looks almost the same — the classic ambiguity — but a *wrong*
@@ -178,7 +180,7 @@ The coarse move gets the slices close, but the uneven baking pucker remains.
 To close it we need a *local* fix, and microtubules are the survey markers
 that drive it.
 
-**Pair the cut-ends.** Every microtubule that crossed the cut leaves a **stub
+**Find the real tip.** Every microtubule that crossed the cut leaves a **stub
 on each side**. The stub on the top of section N is the same fibre as a stub
 on the bottom of section N+1:
 
@@ -192,13 +194,84 @@ on the bottom of section N+1:
    section N     ──────────────────
 ```
 
-We pair them with **Hungarian matching** — the math version of seating dinner
-guests so every guest gets exactly one chair and the total closeness is best.
-Two details make it reliable: distances are measured in **ρ units** (the
-typical spacing between fibres, so the same code works at any voxel size), and
-each stub's **pointing direction** counts too (two stubs that are close but
-aim different ways are probably not the same fibre). Obvious mismatched pairs
-are then thrown out before they can poison the bend.
+Each microtubule is traced as a line of points, and its tip at a face is the
+**end of that line nearer the face**, found by walking along the line. (Simply
+taking the point nearest the face fails for a wavy or flat microtubule: a bump
+in the middle can sit closer to the face than either end.) The direction the
+fibre travels is read from the stretch of line just behind the tip, skipping
+the last 15 nm, because a hand-traced tip often bends at the very end:
+
+```
+       ════════════ cut face ════════════
+              ·                 ╮  ← bent last bit: skipped
+       bump → ●  ← NOT the end   │
+             ╱ ╲                 │  ← direction read here
+            ╱   ╲___● real tip   │
+```
+
+A tip counts as a boundary end when it lies **within 100 nm of the face**. A
+tip deeper than that belongs to a microtubule that ended inside the section.
+
+**Two jobs, two matchers.** The stubs serve two different purposes, and each
+needs a different kind of pairing:
+
+1. **Aligning** the sections (finding the bend) wants as many reliable pairs as
+   possible: more pins, a better-supported bend.
+2. **Joining** microtubules wants only the right pairs. Many tips near a cut are
+   *real ends*, microtubules that stop there, and must stay unjoined.
+
+So each cut is handled in two stages:
+
+```mermaid
+flowchart LR
+    T[Tips near the cut<br/>within 100 nm] --> S1[Stage 1 · search the bend<br/>pair as many tips as the gates allow,<br/>bend, pair again]
+    S1 --> S2[Stage 2 · decide the joins<br/>same fibre, or an unrelated tip nearby?<br/>tips may stay unpaired]
+    S2 --> W[Final bend<br/>from the joined pairs]
+    W --> Q[QC certificate]
+```
+
+**Stage 1 — search the bend.** We pair the stubs with **Hungarian matching** —
+the math version of seating dinner guests so every guest gets exactly one chair
+and the total closeness is best. Distances are measured in **ρ units** (the
+typical spacing between fibres), and each stub's pointing direction counts too.
+Obvious mismatched pairs are thrown out. The bend is then fitted on these pairs
+(see below), the stubs are moved by it, and they are paired again: true
+partners that the uneven shrink had pushed apart come within reach, while a
+false neighbour is not pulled along coherently. This repeats until the pairing
+stops improving.
+
+**Stage 2 — decide the joins.** In the frame stage 1 found, every candidate pair
+(a tip on each side, close enough and pointing roughly the same way) gets one
+question: *is this more likely the same microtubule, or an unrelated tip that
+happens to be nearby?* The answer weighs:
+
+```mermaid
+flowchart TB
+    P[Candidate pair:<br/>a tip on each side,<br/>within 250 nm and 60°] --> O[Offset between the tips<br/>sideways: strict<br/>along the fibre: more slack]
+    P --> N[That offset compared with<br/>the neighbours' shared shift]
+    P --> A[Angle between<br/>the two directions]
+    P --> Z[How deep each tip<br/>sits below the cut]
+    P --> B[How crowded<br/>the area is]
+    O & N & A & Z & B --> L{Same microtubule<br/>more likely than<br/>an unrelated tip?}
+    L -->|yes| J[Join · one partner each]
+    L -->|no| U[Leave both unpaired]
+```
+
+- **Offset, with more slack along the fibre.** A tip traced a little too long or
+  too short shifts *along* its microtubule; a wrong partner usually sits
+  *beside* it. So an offset along the fibre is forgiven about twice as much as
+  the same offset sideways. How much exactly is measured on each cut.
+- **Neighbours.** If a whole region is still shifted by the same amount, that
+  shift is not held against any single pair in it.
+- **Angle** between the two travel directions, **depth** of each tip below the
+  cut (a tip 80 nm deep rarely continues), and **crowding** (in a dense bundle a
+  nearby tip is weaker evidence than in an empty area).
+
+None of these is a fixed threshold tuned to one dataset: how strongly each
+counts is **learned on every cut** from the pairs themselves. Each tip gets at
+most one partner, and only when "same microtubule" wins. The bend is then fitted
+once more on the joined pairs and the question asked again, and the final bend
+and the QC use the joined pairs.
 
 **Bend to fit — safely.** The matched stub pairs say "this point should move
 to there." We honour them with a **thin-plate spline** (TPS) warp: imagine
@@ -251,7 +324,7 @@ bend per interface, so the whole slice lines up, middle and corners alike.
 
 Every section-to-section joint gets a small report card:
 
-- How many microtubule stubs found partners (out of how many tried)?
+- How many microtubule tips were joined (out of how many near the cut)?
 - Was the bend safe, or did we have to reject it?
 - Did the coarse rotation look confident, or was it a near-tie we had to
   flag?
@@ -264,7 +337,7 @@ produce a wrong stack.**
 
 **One subtlety worth knowing: connecting is judged separately from bending.**
 Whether two sections are *joined* (their microtubule networks linked) depends on
-whether the fibre stubs matched cleanly — not on whether the local bend passed.
+whether the decided joins are clean — not on whether the local bend passed.
 So if the stubs pair up well but the bend comes out too twisty to apply safely,
 the sections are still joined and that spot simply keeps the coarse alignment
 (no bend there). A rejected bend never blocks a good connection — and a clean
@@ -273,13 +346,28 @@ connection never forces a bad bend onto the volume.
 A natural cross-check falls out of the design for free: if the coarse
 rotation were wrong, the microtubule stubs would not pair up in the fine
 stage — so a **low match fraction is itself a warning** that the coarse move
-needs a human look.
+needs a human look. (This warning reads stage 1's very first pairing, before
+any bending could hide a wrong rotation.)
+
+---
+
+## How well it works
+
+On a hand-curated stitch of five serial sections, made with the earlier Amira
+Serial Section Aligner and checked by an expert (1,226 joins, after a review of
+43 disputed cases), version 1.6.0 finds **96%** of the curated joins, and **99%**
+of its joins are curated ones, leaving out 115 joins to pieces the curator
+deleted. Wrong-partner joins fell from 82 (version 1.5.0) to 6. One curated
+stack is still a small test: the numbers say the method works on this kind of
+data, not that every stack will look the same.
 
 ---
 
 ## What if some sections have no microtubules?
 
 Almost nothing changes — because the coarse stage was image-driven all along.
+(And with microtubule graphs but no volumes, the tool solves the poses from the
+microtubules alone and then decides the joins the same way.)
 On a stack with no microtubule graphs, we run the same coarse step (rotation,
 shift, stretch, all from the image) and then skip straight to the
 **image-feature** fill for the local bend. The microtubules, when present, are
@@ -360,12 +448,16 @@ A cut section is distorted two ways: a **global squish** from the knife (the
 same everywhere) and an **uneven local pucker** from beam baking (different in
 every spot). So the stitcher works in two stages. The **coarse** stage reads
 one whole-slice move — rotation, shift, and an independent x/y **stretch** —
-straight from the **image** (brute-force angle search, so symmetry never fools
-it; ABSTAIN when even that is unsure), and applies that same move to the
+straight from the **image** (brute-force angle search, hard for symmetry to
+fool; ABSTAIN when even that is unsure), and applies that same move to the
 microtubules. The **fine** stage then bends locally to undo the pucker:
 **microtubule cut-ends** pin the bend wherever fibres exist (paired with
 direction-aware Hungarian matching), **image features** pin the empty corners,
-and the whole bend is guarded so it can never fold or swirl. Every joint gets
+and the whole bend is guarded so it can never fold or swirl. Which tips are
+**joined** into one microtubule is decided separately, in the aligned frame: a
+model learned on each cut asks of every candidate pair whether "same fibre" is
+more likely than "unrelated tip nearby", so tips that really end at the cut stay
+unjoined. Every joint gets
 a confidence report card, and joints the tool is not sure about are flagged —
 never silently stitched. When no microtubules are present, the same coarse
 step runs and the fine bend relies on image features alone.
@@ -391,8 +483,14 @@ step runs and the fine bend relies on image features alone.
   captured correctly.
 - **Microtubule (MT)** — a long, narrow tube-shaped fibre in the cell.
   Crosses section cuts, leaving stubs on both sides.
-- **Stub / endpoint** — where a microtubule meets the cut face of a section.
+- **Stub / endpoint / tip** — where a microtubule meets the cut face of a
+  section: the end of its traced line nearer the face, within 100 nm of it.
   The fine-alignment signal lives here.
+- **Search matcher** — stage 1's pairing: as many pairs as the gates allow, to
+  find the bend.
+- **Join decision** — stage 2: a two-way model (same microtubule vs unrelated
+  tip nearby), learned on each cut, that decides which tips are joined; a tip
+  may stay unpaired.
 - **Interface** — the cut between two neighbouring sections. There are
   (n − 1) interfaces in a stack of n sections.
 - **ρ (rho)** — the typical spacing between microtubules in a section. Used as

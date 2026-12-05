@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # See LICENSE for details.
 
-"""Tests for the enhanced Hungarian matcher (``matcher.py``)."""
+"""Tests for the search matcher and the join decision (``matcher.py``)."""
 
 import numpy as np
 import pytest
@@ -203,3 +203,119 @@ def test_confidence_separates_good_from_incoherent():
     ]
     _, _, _, conf_bad, _ = mt.match_sections(ref, bad, rho, max_resid_rho=100.0)
     assert conf_good["shift_incoherence_rho"] < conf_bad["shift_incoherence_rho"]
+
+
+# --------------------------------------------------------------------------- #
+# Join decision (decide_joins): synthetic interfaces at real scale, lengths in Å
+# --------------------------------------------------------------------------- #
+def _unit(v):
+    return v / np.linalg.norm(v)
+
+
+def _interface(seed=0, n_cont=80, n_end=40, side=50.0, along=150.0, shift=None,
+               cont_zgap=(0.0, 200.0)):
+    """``n_cont`` microtubules cross the gap; ``n_end`` real ends on each side do not.
+
+    Crossing pairs are offset by ``along`` (standard deviation, Å) along the microtubule's
+    in-plane direction and ``side`` across it, plus an optional smooth ``shift(xy)``; their
+    tips lie ``cont_zgap`` (Å, uniform) below the face. Real ends lie 30–90 nm below the
+    face, the moving ones scattered anywhere. Reference ends sit on a jittered 60 nm grid.
+    """
+    rng = np.random.default_rng(seed)
+    grid = np.array([(i, j) for i in range(11) for j in range(11)], float) * 600.0
+    grid += rng.uniform(-150, 150, grid.shape)
+    idx = rng.permutation(len(grid))
+    ref, mov = [], []
+    for k, i in enumerate(idx[:n_cont]):
+        tilt, az = np.radians(rng.uniform(10, 35)), rng.uniform(0, 2 * np.pi)
+        d = np.array([np.sin(tilt) * np.cos(az), np.sin(tilt) * np.sin(az), np.cos(tilt)])
+        u = _unit(d[:2])
+        off = u * rng.normal(0, along) + np.array([-u[1], u[0]]) * rng.normal(0, side)
+        if shift is not None:
+            off = off + shift(grid[i])
+        ref.append({"id": k, "pos": np.r_[grid[i], 2000.0], "dir": d,
+                    "zgap": rng.uniform(*cont_zgap)})
+        mov.append({"id": k, "pos": np.r_[grid[i] + off, 0.0],
+                    "dir": _unit(d + rng.normal(0, 0.05, 3)), "zgap": rng.uniform(*cont_zgap)})
+    for k, i in enumerate(idx[n_cont:n_cont + n_end]):
+        ref.append({"id": 1000 + k, "pos": np.r_[grid[i], 1500.0],
+                    "dir": _unit(np.r_[rng.normal(0, 0.4, 2), 1.0]),
+                    "zgap": rng.uniform(300, 900)})
+    for k in range(n_end):
+        mov.append({"id": 2000 + k, "pos": np.r_[rng.uniform(0, 6000, 2), 500.0],
+                    "dir": _unit(np.r_[rng.normal(0, 0.4, 2), 1.0]),
+                    "zgap": rng.uniform(300, 900)})
+    return ref, mov
+
+
+def _true_false(id_pairs):
+    true = sum(a == b for a, b, _ in id_pairs)
+    return true, len(id_pairs) - true
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_decide_joins_keeps_continuations_and_leaves_real_ends(seed):
+    ref, mov = _interface(seed)
+    *_, conf, id_pairs = mt.decide_joins(ref, mov, rho=500.0)
+    true, false = _true_false(id_pairs)
+    assert true >= 76 and false <= 3
+    assert conf["match_fraction"] == pytest.approx(len(id_pairs) / 120, abs=0.01)  # dedupe
+    # The search matcher pairs as many ends as its gates allow: it joins real ends too.
+    *_, search_pairs = mt.match_sections(ref, mov, rho=500.0)
+    assert _true_false(search_pairs)[1] >= 10
+
+
+@pytest.mark.parametrize("side, along, lo, hi", [(50.0, 150.0, 2.4, 3.4),
+                                                 (100.0, 100.0, 1.0, 1.3)])
+def test_decide_joins_learns_the_along_sideways_slack(side, along, lo, hi):
+    ref, mov = _interface(seed=1, side=side, along=along)
+    *_, conf, _ = mt.decide_joins(ref, mov, rho=500.0)
+    assert lo <= conf["along_ratio"] <= hi
+
+
+def test_decide_joins_absorbs_a_shared_local_shift():
+    # Half the field carries an extra 35 nm shift, more than the sideways spread: the
+    # neighbour term measures each offset against its neighbours' shared shift.
+    def shift(xy):
+        return np.array([350.0, 0.0]) if xy[0] > 3000.0 else np.zeros(2)
+
+    ref, mov = _interface(seed=3, shift=shift)
+    true, false = _true_false(mt.decide_joins(ref, mov, rho=500.0)[4])
+    assert true >= 76 and false <= 3
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_decide_joins_with_all_tips_on_the_face(seed):
+    # Every crossing tip at zgap 0: one depth bin carries all the weight, so the spread at
+    # the face must be fitted without also fitting its growth with depth (a joint fit on
+    # one bin collapsed the spread to its floor and lost 10-15 of these 80 joins).
+    ref, mov = _interface(seed=seed, side=150.0, along=150.0, cont_zgap=(0.0, 0.0))
+    true, false = _true_false(mt.decide_joins(ref, mov, rho=500.0)[4])
+    assert true >= 76 and false <= 3
+
+
+def test_decide_joins_does_not_need_unit_directions():
+    ref, mov = _interface(seed=2)
+    shrunk = [{**e, "dir": 0.9 * e["dir"]} for e in mov]
+    got, want = mt.decide_joins(ref, shrunk, rho=500.0)[4], mt.decide_joins(ref, mov, rho=500.0)[4]
+    assert [(a, b) for a, b, _ in got] == [(a, b) for a, b, _ in want]
+    assert [c for *_, c in got] == pytest.approx([c for *_, c in want])
+
+
+def test_decide_joins_with_no_candidates_returns_nothing():
+    ref = [_ep(0, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0))]
+    far = [_ep(1, (10000.0, 0.0, 0.0), (0.0, 0.0, 1.0))]
+    for out in (mt.decide_joins(ref, far, rho=500.0), mt.decide_joins([], far, rho=500.0)):
+        matches, ref_xy, mov_xy, conf, id_pairs = out
+        assert matches == [] and id_pairs == []
+        assert ref_xy.shape == mov_xy.shape == (0, 2)
+        assert conf["match_fraction"] == 0.0
+
+
+def test_assign_positive_is_one_to_one_and_skips_ratio_below_one():
+    score = np.array([[2.0, 1.0, -np.inf],
+                      [1.5, -0.5, -1.0],
+                      [-np.inf, -2.0, -0.1]])
+    pairs = mt._assign_positive(score)
+    assert sorted((r, c) for r, c, _ in pairs) == [(0, 1), (1, 0)]  # 1.0 + 1.5 > 2.0
+    assert all(cost < 0 for _, _, cost in pairs)                    # cost = -log ratio

@@ -9,10 +9,11 @@
 
 Analytical tools for electron microscopy.
 
-Status (2026-10-21): blocked on real serial-section test data; there are no numeric validation targets yet.
-The latest release is 1.5.0 on PyPI (8 Jun 2026); the last code change on `main` is 28 Jun 2026.
-Open: how to credit the Bepler group's origin of the stitching work, and 12 dependency updates
-(three of them security fixes: aiohttp, cryptography, tornado).
+Status (2026-12-05): version 1.6.0 is measured against one curated ground truth, an expert-reviewed
+five-section Amira stitch: the stitcher finds 96% of its microtubule joins (F1 0.928, up from 0.787 in 1.5.0).
+More curated stacks are needed before the numbers can be called general. The latest PyPI release is 1.5.0
+(8 Jun 2026). Open: how to credit the Bepler group's origin of the stitching work; four dependency pull
+requests, and GitHub security alerts for Pillow, filelock, nbconvert, setuptools, soupsieve and tornado.
 
 ## Bundled tools
 
@@ -57,7 +58,7 @@ software:
   author  = {Kiewisz, Robert},
   title   = {pandorica: analytical tools for electron microscopy},
   year    = {2026},
-  version = {1.5.0},
+  version = {1.6.0},
   url     = {https://github.com/pandorica-scientific/pandorica},
   license = {PolyForm-Noncommercial-1.0.0}
 }

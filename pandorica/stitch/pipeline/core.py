@@ -11,25 +11,27 @@ Wires the stages into an end-to-end **automatic, no-landmark, whirlpool-safe**
 serial-section stitcher, operating on spatial graphs
 (``[N, 4]`` ``[id, x, y, z]`` per section):
 
-    load → coarse (spline-PCA + oriented ICP) → match (ρ-scaled + vMF + outlier reject)
-         → relative rigid fit → guarded TPS warp → per-interface QC
-         → global pose refinement (with priors)
+    image-coarse path (default):  coarse pose from the image → per interface:
+        boundary ends → stage 1, warp search (search matcher + guarded TPS bootstrap)
+        → stage 2, join decision (continuation model) → final warp → QC
+    graph-only path:  coarse (spline-PCA + oriented ICP) → search match → relative rigid
+        fit → guarded TPS warp → join decision in the final frame → QC → global pose
+        refinement (with priors)
 
 For each consecutive interface it matches the **top face of section n to the
-bottom face of section n+1**, fits the relative rigid transform, estimates a
-foldover-guarded residual warp, and certifies the result. Absolute section poses
-come from the global solve (gauge-anchored at section 0). Volume warping is a
-separate step (``applier.warp_volume_slicewise``); this module produces the
-transforms + QC.
+bottom face of section n+1**. Which ends are *joined* (one microtubule across the gap)
+is decided separately from how the sections are *aligned*: the search matcher pairs as
+many ends as its gates allow, which is what a warp search needs, and the join decision
+(:func:`matcher.decide_joins`) then keeps only the pairs a fitted continuation model
+prefers, in the final frame. Volume warping is a separate step
+(``applier.warp_volume_slicewise``); this module produces the transforms, joins and QC.
 
 **Input requirement / convention (Z-up):** all tomograms are assumed *correctly
 flipped* so that increasing Z is "up" and the stack advances with section number.
 Under that convention a section's **top face = high-Z** and **bottom face =
 low-Z**, and the physically-adjacent pair across the gap between section n and
 n+1 is ``top(n) ↔ bottom(n+1)``. (Empirically validated on sec09-13: this pairing
-gives the best cross-gap MT-tangent continuity. NB the underlying
-``extract_boundary_endpoints`` uses the *opposite* labels — its ``"bottom"`` is
-high-Z — so the mapping is handled in ``_face`` below.)
+gives the best cross-gap MT-tangent continuity.)
 """
 
 from dataclasses import dataclass, field
@@ -38,9 +40,9 @@ from typing import Callable, List, Optional, Tuple
 import numpy as np
 from sklearn.neighbors import NearestNeighbors
 
-from pandorica.stitch.transform.scale import boundary_landmarks
 from pandorica.stitch.coarse.coarse import coarse_align
-from pandorica.stitch.matching.matcher import match_sections
+from pandorica.stitch.matching.matcher import decide_joins, match_sections
+from pandorica.stitch.matching.mt_endpoints import FACE_ZONE_A, face_endpoints
 from pandorica.stitch.transform.warp import (
     fit_guarded_warp,
     GuardedWarp,
@@ -94,16 +96,6 @@ class StitchResult:
     accepted: bool = field(default=False)
 
 
-# Intuitive Z-up face names → extract_boundary_endpoints' (backwards) labels.
-# "top" = high-Z face, "bottom" = low-Z face (see module docstring requirement).
-_FACE_LABEL = {"top": "bottom", "bottom": "top"}
-
-
-def _face(coords, face: str, z_band_fraction: float):
-    """Boundary endpoints of the intuitive ``face`` ('top'=high-Z, 'bottom'=low-Z)."""
-    return boundary_landmarks(coords, _FACE_LABEL[face], z_band_fraction)
-
-
 def _xy(endpoints) -> np.ndarray:
     return (
         np.array([e["pos"][:2] for e in endpoints]) if endpoints else np.empty((0, 2))
@@ -111,16 +103,19 @@ def _xy(endpoints) -> np.ndarray:
 
 
 def _apply_pose_to_endpoints(endpoints, pose: Pose):
-    """Copy endpoints with pos (full transform) and dir (rotation only) posed."""
+    """Copy endpoints with ``pos`` mapped by the pose and ``dir`` by its linear part.
+
+    A direction is a tangent, so it follows the pose's 2x2 linear map (rotation and any
+    stretch) and is renormalised to a unit 3D vector.
+    """
+    lin = linear_part(pose)
     out = []
     for e in endpoints:
         pos = e["pos"].copy()
-        d = e["dir"].copy()
+        d = np.asarray(e["dir"], float).copy()
         pos[:2] = apply_pose(pose, pos[:2][None, :])[0]
-        d[:2] = apply_pose(
-            {**pose, "Tx": 0.0, "Ty": 0.0, "Scale": 1.0}, d[:2][None, :]
-        )[0]
-        out.append({**e, "pos": pos, "dir": d})
+        d[:2] = lin @ d[:2]
+        out.append({**e, "pos": pos, "dir": d / max(np.linalg.norm(d), 1e-12)})
     return out
 
 
@@ -183,7 +178,7 @@ def _evaluate_seed(seed, ref_eps, mov_eps, rho, allow_scale, match_kwargs, fit=T
     see project_coarse_fine_architecture).
     """
     mov_c = _apply_pose_to_endpoints(mov_eps, seed)
-    _, rx, mxc, cf, id_pairs = match_sections(ref_eps, mov_c, rho, **match_kwargs)
+    _, rx, mxc, cf, _ = match_sections(ref_eps, mov_c, rho, **match_kwargs)
     if len(rx) < 3:
         return None
     b_local = apply_pose(invert_pose(seed), mxc)
@@ -195,7 +190,8 @@ def _evaluate_seed(seed, ref_eps, mov_eps, rho, allow_scale, match_kwargs, fit=T
     residual = float(
         np.sqrt(((apply_pose(rel, b_local) - rx) ** 2).sum(1).mean()) / rho
     )
-    rot = make_pose(rel["Angle"])
+    # mov_c's directions already carry the seed; rotate by what rel adds on top of it.
+    rot = make_pose(rel["Angle"] - seed["Angle"])
     tang = tangent_discontinuity_deg(
         _dirs_for(rx, ref_eps), apply_pose(rot, _dirs_for(mxc, mov_c))
     )
@@ -204,12 +200,10 @@ def _evaluate_seed(seed, ref_eps, mov_eps, rho, allow_scale, match_kwargs, fit=T
         "residual": residual,
         "match_fraction": cf["match_fraction"],
         "seed": seed,
-        "mov_c": mov_c,
         "rx": rx,
         "mxc": mxc,
         "cf": cf,
         "rel": rel,
-        "id_pairs": id_pairs,
     }
 
 
@@ -282,7 +276,7 @@ def register_section_stack(
     allow_scale: bool = False,
     lambda_scale: float = 1.0,
     lambda_smooth: float = 0.0,
-    z_band_fraction: float = 0.15,
+    face_zone_A: float = FACE_ZONE_A,
     coarse_angles=None,
     warp_eps: float = 0.05,
     warp_omega_max: float = 1.0,
@@ -306,7 +300,8 @@ def register_section_stack(
         the pose trajectory and can suppress a *genuine* large inter-section
         rotation, so only raise it for interfaces independently confirmed noisy
         (e.g. by an image cross-check), not to tidy a tilt that is actually real.
-    :param z_band_fraction: boundary-band fraction for endpoint extraction.
+    :param face_zone_A: an end counts as a boundary end within this distance of the
+        face, in Å (see :func:`mt_endpoints.face_endpoints`).
     :param coarse_angles: optional per-interface image-derived coarse rotations
         (deg, length ``len(coords_list)-1``; see ``image_coarse``). When given for
         an interface, the matcher is seeded with that rotation instead of the
@@ -333,8 +328,8 @@ def register_section_stack(
         if progress is not None:
             progress(k, n - 1)
         # Convention: top face of section k ↔ bottom face of section k+1.
-        ref_eps = _face(coords_list[k], "top", z_band_fraction)
-        mov_eps = _face(coords_list[k + 1], "bottom", z_band_fraction)
+        ref_eps = face_endpoints(coords_list[k], "top", face_zone_A)
+        mov_eps = face_endpoints(coords_list[k + 1], "bottom", face_zone_A)
         if len(ref_eps) < 2 or len(mov_eps) < 2:
             results.append(_failed_interface("too few boundary endpoints"))
             solver_interfaces.append((np.empty((0, 2)), np.empty((0, 2))))
@@ -397,7 +392,6 @@ def register_section_stack(
             continue
 
         coarse_pose = best["seed"]
-        mov_eps_c = best["mov_c"]
         ref_xy, mov_xy_c, conf, rel = best["rx"], best["mxc"], best["cf"], best["rel"]
         if len(ref_xy) < 2:
             results.append(_failed_interface("too few matches"))
@@ -414,9 +408,8 @@ def register_section_stack(
         weights.append(conf.get("match_fraction", 0.0) ** 2)
 
         ref_dirs = _dirs_for(ref_xy, ref_eps)
-        mov_dirs = _dirs_for(mov_xy_c, mov_eps_c)
-        rot_only = make_pose(rel["Angle"])
-        mov_dirs_aligned = apply_pose(rot_only, mov_dirs) if len(mov_dirs) else mov_dirs
+        mov_rel = _apply_pose_to_endpoints(mov_eps, rel)
+        mov_dirs_aligned = _dirs_for(apply_pose(rel, B), mov_rel)
 
         # Residual warp on top of the selected relative rigid (with the gentle, guarded
         # tangent-continuity term on reliable shallow-MT stubs).
@@ -433,21 +426,41 @@ def register_section_stack(
             tangent_weight=warp_tangent_weight,
         )
 
+        # The search matches above aligned the sections; the joins are decided in the final
+        # frame (relative pose, then warp), as on the image-coarse path (see _find_joins).
+        mov_final = _apply_warp_to_eps(mov_rel, warp) if warp.accepted else mov_rel
+        warp_kw = dict(eps=warp_eps, omega_max=warp_omega_max, grid_n=warp_grid_n, pad=warp_pad)
+        _, _, _, j_conf, id_pairs = _decide_in_frame(ref_eps, mov_final, rho_k, warp_kw)
+        ref_by = {int(e["id"]): e for e in ref_eps}
+        mov_by = {int(e["id"]): e for e in mov_rel}
+        j_ref = np.array([ref_by[a]["pos"][:2] for a, _, _ in id_pairs]).reshape(-1, 2)
+        j_mov = np.array([mov_by[b]["pos"][:2] for _, b, _ in id_pairs]).reshape(-1, 2)
+        j_ref_dirs = np.array([ref_by[a]["dir"][:2] for a, _, _ in id_pairs]).reshape(-1, 2)
+        j_mov_dirs = np.array([mov_by[b]["dir"][:2] for _, b, _ in id_pairs]).reshape(-1, 2)
+        # Shift spread on the real residual (before the warp), as on the image-coarse path.
+        shifts = j_ref - j_mov
+        j_conf = {
+            **j_conf,
+            "shift_incoherence_rho": (
+                float(np.linalg.norm(np.std(shifts, axis=0)) / rho_k)
+                if len(shifts) > 1 else np.inf
+            ),
+        }
+
         qc = assess_interface(
             warp.certificate,
-            conf,
-            ref_dirs,
-            mov_dirs_aligned,
+            j_conf,
+            j_ref_dirs,
+            j_mov_dirs,
             min_match_fraction=qc_min_match_fraction,
             max_shift_incoherence_rho=qc_max_shift_incoherence_rho,
             max_tangent_deg=qc_max_tangent_deg,
         )
         cut_pairs = _cut_vertical_jog(
-            best.get("id_pairs", []), apply_pose(rel, B), A,
-            mov_dirs_aligned, ref_dirs, rho_k, cut_vertical_jog_rho,
+            id_pairs, j_mov, j_ref, j_mov_dirs, j_ref_dirs, rho_k, cut_vertical_jog_rho,
         )
         results.append(
-            InterfaceResult(coarse_pose, rel, warp, qc, conf, cut_pairs)
+            InterfaceResult(coarse_pose, rel, warp, qc, j_conf, cut_pairs)
         )
 
     poses = global_pose_refine(
@@ -463,6 +476,8 @@ def register_section_stack(
 
 _BOOTSTRAP_MAX_PASSES = 6
 _BOOTSTRAP_MIN_GAIN = 0.01
+# Join decisions in stage 2: decide, warp on the decided pairs, decide again.
+_JOIN_ROUNDS = 2
 
 
 def _apply_warp_to_eps(endpoints, warp):
@@ -475,38 +490,57 @@ def _apply_warp_to_eps(endpoints, warp):
     return out
 
 
-def _bootstrap_correspondences(ref_eps, mov_c0, rho, match_kwargs, warp_kw):
-    """Discover the converged cross-gap MT correspondences by iteratively pre-warping
-    the moving endpoints, returning the best ``(ref_xy, conf, id_pairs)`` seen.
+def _decide_in_frame(ref_eps, movc, rho, warp_kw):
+    """Stage 2 of :func:`_find_joins`: decide the joins in an aligned frame.
 
-    When the coarse pose leaves a spatially-varying residual, a single rigid-frame
-    match drops the displaced-but-correct pairs: the matcher's rigid-residual and
-    smoothness gates are tuned for tight (<1ρ) co-location, so partners sitting at
-    2–3ρ are rejected even though they are real continuations. Each pass fits the
-    guarded TPS warp on the matches it *did* find and applies it, which pulls the
-    remaining true partners back toward <1ρ so the SAME tight gates now accept them —
-    recovering both the chain and the warp's support **without loosening any gate**
-    (a false neighbour is not pulled coherently by a smooth field, so it still fails).
+    Runs the join decision, fits a guarded warp on its own pairs to take up what the search
+    left, and decides once more in that frame (:data:`_JOIN_ROUNDS` decisions in all).
+    Returns ``decide_joins``' result tuple from the last round.
+    """
+    for r in range(_JOIN_ROUNDS):
+        out = decide_joins(ref_eps, movc, rho)
+        _, rx, mxc, _, _ = out
+        if r == _JOIN_ROUNDS - 1 or len(rx) < 4:
+            break
+        w = fit_guarded_warp(mxc, rx, rho=rho, **warp_kw)
+        if not w.accepted:
+            break
+        movc = _apply_warp_to_eps(movc, w)
+    return out
 
-    The loop stops when the match stops improving (so a tight coarse pose costs a
-    single pass — a no-op), when the guarded warp can find no safe field, or at the
-    pass cap. The caller re-fits one guard-safe warp from these pairs in the ORIGINAL
-    coarse frame, so the export still carries a single field per interface.
 
-    Returns ``(ref_xy, conf, id_pairs, first_frac)`` — the best match seen plus the
-    UN-bootstrapped first-pass fraction, which the caller keeps so the rotation rescue
-    still detects a collapse the bootstrap would otherwise mask above its gate.
+def _find_joins(ref_eps, mov_c0, rho, match_kwargs, warp_kw):
+    """Find the cross-gap joins of one interface in two stages.
+
+    **Stage 1 — warp search.** When the coarse pose leaves a spatially varying residual, a
+    single match drops displaced but true pairs: the search matcher's gates expect partners
+    within about 1 ρ, and the uneven shrink leaves some 2–3 ρ apart. So each pass fits the
+    guarded TPS warp on the pairs it found, moves the moving ends by it and matches again
+    with the same gates. A false neighbour is not pulled along coherently by a smooth field,
+    so it still fails. The loop stops when the match fraction stops improving, when no safe
+    warp exists, or after :data:`_BOOTSTRAP_MAX_PASSES`; the frame of the best pass is kept.
+
+    **Stage 2 — join decision.** In that frame :func:`matcher.decide_joins` decides which
+    ends continue (see :func:`_decide_in_frame`). The search matcher pairs as many ends as
+    its gates allow, which a warp needs but which also joins real microtubule ends to
+    unrelated neighbours; the decision keeps a pair only when the continuation model
+    prefers it.
+
+    Returns ``(ref_xy, conf, id_pairs, first_frac, best_frac)``: the stage-2 joins, their
+    confidence, and two stage-1 search fractions for the alignment checks. ``first_frac``
+    (the first pass) lets the rotation rescue see a collapse that the bootstrap would lift
+    above its gate; ``best_frac`` (the best pass) scores a pose for the scale gate and the
+    rescue's stretch recovery, which were tuned on the search matcher.
     """
     movc = [dict(e) for e in mov_c0]
-    best = (np.empty((0, 2)), None, [])
-    best_frac, prev, first_frac = -1.0, -1.0, 0.0
+    frame, best_frac, prev, first_frac = movc, -1.0, -1.0, 0.0
     for i in range(_BOOTSTRAP_MAX_PASSES):
-        _, rx, mxc, conf, idp = match_sections(ref_eps, movc, rho, **match_kwargs)
-        frac = conf.get("match_fraction", 0.0) if conf else 0.0
+        _, rx, mxc, conf, _ = match_sections(ref_eps, movc, rho, **match_kwargs)
+        frac = conf.get("match_fraction", 0.0)
         if i == 0:
             first_frac = frac
         if frac > best_frac:
-            best, best_frac = (rx, conf, idp), frac
+            best_frac, frame = frac, movc
         if len(rx) < 4 or frac - prev < _BOOTSTRAP_MIN_GAIN:
             break
         prev = frac
@@ -514,13 +548,14 @@ def _bootstrap_correspondences(ref_eps, mov_c0, rho, match_kwargs, warp_kw):
         if not w.accepted:
             break
         movc = _apply_warp_to_eps(movc, w)
-    return (*best, first_frac)
+    _, rx, _, conf, id_pairs = _decide_in_frame(ref_eps, frame, rho, warp_kw)
+    return rx, conf, id_pairs, first_frac, max(best_frac, 0.0)
 
 
 def register_warps_to_coarse(
     coords_list,
     coarse_poses: List[Pose],
-    z_band_fraction: float = 0.15,
+    face_zone_A: float = FACE_ZONE_A,
     warp_eps: float = 0.05,
     warp_omega_max: float = 1.0,
     warp_grid_n: int = 48,
@@ -578,8 +613,8 @@ def register_warps_to_coarse(
         if progress is not None:
             progress(k, n - 1)
         rel = rels[k]
-        ref_eps = _face(coords_list[k], "top", z_band_fraction)
-        mov_eps = _face(coords_list[k + 1], "bottom", z_band_fraction)
+        ref_eps = face_endpoints(coords_list[k], "top", face_zone_A)
+        mov_eps = face_endpoints(coords_list[k + 1], "bottom", face_zone_A)
         if len(ref_eps) < 2 or len(mov_eps) < 2:
             results.append(_warpless_interface(rel))
             continue
@@ -588,19 +623,19 @@ def register_warps_to_coarse(
         mov_c0 = _apply_pose_to_endpoints(mov_eps, rel)
         warp_kw = dict(eps=warp_eps, omega_max=warp_omega_max,
                        grid_n=warp_grid_n, pad=warp_pad)
-        # Match in the already-coarse-aligned frame, bootstrapping the correspondences
-        # so a spatially-varying residual doesn't cost real cross-gap pairs (see
-        # _bootstrap_correspondences). A tight coarse pose converges in one pass.
-        ref_xy, conf, id_pairs, first_frac = _bootstrap_correspondences(
+        # Match in the already-coarse-aligned frame: stage 1 bootstraps the warp so a
+        # spatially varying residual doesn't cost real cross-gap pairs, stage 2 decides the
+        # joins in that frame (see _find_joins).
+        ref_xy, conf, id_pairs, first_frac, search_frac = _find_joins(
             ref_eps, mov_c0, rho_k, match_kwargs, warp_kw
         )
-        if conf is None or len(ref_xy) < 2:
+        if len(ref_xy) < 2:
             results.append(_warpless_interface(rel))
             continue
 
-        # Re-fit ONE guard-safe warp from the converged pairs in the ORIGINAL coarse
+        # Re-fit ONE guard-safe warp from the joined pairs in the ORIGINAL coarse
         # frame (map each match back to its rel-posed moving position by MT id), so the
-        # export carries a single field per interface — the bootstrap only DISCOVERS
+        # export carries a single field per interface — the two stages only DISCOVER
         # the pairs; the warp and QC are then computed on the true, un-pre-warped
         # residual. ref endpoints are never pre-warped, so ref_xy is already correct.
         id_to_xy = {int(e["id"]): np.asarray(e["pos"][:2], float) for e in mov_c0}
@@ -611,22 +646,21 @@ def register_warps_to_coarse(
         conf = {
             **conf,
             "match_fraction_single": float(first_frac),
+            "match_fraction_search": float(search_frac),
             "shift_incoherence_rho": (
                 float(np.linalg.norm(np.std(shifts, axis=0)) / rho_k)
                 if len(ref_xy) > 1 else np.inf
             ),
         }
         ref_dirs = _dirs_for(ref_xy, ref_eps)
-        mov_dirs = _dirs_for(mov_xy_c, mov_c0)
-        rot_only = make_pose(rel["Angle"])
-        mov_dirs_aligned = apply_pose(rot_only, mov_dirs) if len(mov_dirs) else mov_dirs
+        mov_dirs = _dirs_for(mov_xy_c, mov_c0)   # already posed by rel
 
         # The tangent-continuity term (gentle, guarded) nudges matched shallow-MT stubs toward
         # continuity across the seam; near-vertical stubs (unreliable in-plane tangent) are
         # skipped inside fit_guarded_warp, and the vorticity/detJ guard stays authoritative.
         warp = fit_guarded_warp(
             mov_xy_c, ref_xy, rho=rho_k,
-            src_tan=mov_dirs_aligned, dst_tan=ref_dirs,
+            src_tan=mov_dirs, dst_tan=ref_dirs,
             tangent_weight=warp_tangent_weight, **warp_kw,
         )
 
@@ -634,7 +668,7 @@ def register_warps_to_coarse(
             warp.certificate,
             conf,
             ref_dirs,
-            mov_dirs_aligned,
+            mov_dirs,
             min_match_fraction=qc_min_match_fraction,
             max_shift_incoherence_rho=qc_max_shift_incoherence_rho,
             max_tangent_deg=qc_max_tangent_deg,
@@ -642,8 +676,7 @@ def register_warps_to_coarse(
         # Cut split-blind wrong matches: near-vertical pairs with a large residual lateral jog
         # (split_chains can't judge them by direction). Conservative — only the genuine outliers.
         id_pairs = _cut_vertical_jog(
-            id_pairs, mov_xy_c, ref_xy, mov_dirs_aligned, ref_dirs, rho_k,
-            cut_vertical_jog_rho,
+            id_pairs, mov_xy_c, ref_xy, mov_dirs, ref_dirs, rho_k, cut_vertical_jog_rho,
         )
         results.append(
             InterfaceResult(dict(rel), dict(rel), warp, qc, conf, id_pairs)
@@ -674,7 +707,7 @@ def _fit_affine_2d(src: np.ndarray, dst: np.ndarray):
     return a[:2].T, a[2]
 
 
-def _rescue_relative(coords_ref, coords_mov, z_band_fraction, search_kwargs,
+def _rescue_relative(coords_ref, coords_mov, face_zone_A, search_kwargs,
                      match_kwargs):
     """Re-estimate one interface's relative pose from the MTs (rotation search +
     rigid fit, then optional anisotropy recovery), to rescue an interface where the
@@ -692,8 +725,8 @@ def _rescue_relative(coords_ref, coords_mov, z_band_fraction, search_kwargs,
     search; the full gated sweep is left out — it is prohibitively slow on a
     thousand-endpoint bundle and the match gate already rejects a bad estimate.)
     """
-    ref_eps = _face(coords_ref, "top", z_band_fraction)
-    mov_eps = _face(coords_mov, "bottom", z_band_fraction)
+    ref_eps = face_endpoints(coords_ref, "top", face_zone_A)
+    mov_eps = face_endpoints(coords_mov, "bottom", face_zone_A)
     if len(ref_eps) < 3 or len(mov_eps) < 3:
         return None
     rho = _endpoint_rho(ref_eps)
@@ -713,7 +746,7 @@ def _rescue_relative(coords_ref, coords_mov, z_band_fraction, search_kwargs,
     # overfitting the spatially-varying field would not hold its match when re-applied.
     rr = register_warps_to_coarse(
         [coords_ref, coords_mov], [dict(IDENTITY), dict(rel)],
-        z_band_fraction=z_band_fraction, **match_kwargs,
+        face_zone_A=face_zone_A, **match_kwargs,
     )
     pairs = rr.interfaces[0].id_pairs if rr.interfaces else []
     if len(pairs) >= _RESCUE_ANISO_MIN_PAIRS:
@@ -724,11 +757,11 @@ def _rescue_relative(coords_ref, coords_mov, z_band_fraction, search_kwargs,
         if len(pr) >= _RESCUE_ANISO_MIN_PAIRS:
             lin, t = _fit_affine_2d(np.array(pm), np.array(pr))   # mov-local -> ref-local
             sv = np.linalg.svd(lin, compute_uv=False)
-            m_cur = float(rr.interfaces[0].confidence.get("match_fraction", mf))
+            m_cur = float(rr.interfaces[0].confidence.get("match_fraction_search", mf))
             if sv[1] > 1e-9 and sv[0] / sv[1] - 1.0 > _RESCUE_ANISO_GATE:
                 rel_aff = pose_from_matrix(lin, t)
                 m_aff = _seed_match_fraction(
-                    coords_ref, coords_mov, rel_aff, z_band_fraction, match_kwargs
+                    coords_ref, coords_mov, rel_aff, face_zone_A, match_kwargs
                 )
                 if m_aff >= m_cur:
                     rel, mf, aniso = rel_aff, m_aff, (float(sv[0]), float(sv[1]))
@@ -740,7 +773,7 @@ def rescue_coarse_poses(
     coarse_poses,
     match_fractions,
     *,
-    z_band_fraction: float = 0.15,
+    face_zone_A: float = FACE_ZONE_A,
     match_gate: float = 0.3,
     search_kwargs=None,
     **match_kwargs,
@@ -778,7 +811,7 @@ def rescue_coarse_poses(
         if k >= len(match_fractions) or match_fractions[k] >= match_gate:
             continue
         out = _rescue_relative(
-            coords_list[k], coords_list[k + 1], z_band_fraction, search_kwargs,
+            coords_list[k], coords_list[k + 1], face_zone_A, search_kwargs,
             match_kwargs,
         )
         if out is None:
@@ -808,30 +841,32 @@ _SCALE_GATE_MIN_SV_DEV = 0.05
 _SCALE_GATE_MARGIN = 0.10
 
 
-def _seed_match_fraction(coords_ref, coords_mov, seed, z_band_fraction, match_kwargs):
-    """Production MT match fraction of one interface under a relative ``seed`` pose.
+def _seed_match_fraction(coords_ref, coords_mov, seed, face_zone_A, match_kwargs):
+    """Stage-1 search match fraction of one interface under a relative ``seed`` pose.
 
     Scores through the SAME path the export uses —
-    :func:`register_warps_to_coarse` on the two sections, i.e. the warp **bootstrap** —
-    not a single match. This matters: a single match badly under-reads rotation-only (it
-    keeps the scale-fit translation and never recovers the residual), so a single-pass
-    comparison would wrongly favour the overfit scale; the bootstrap recovers the residual
-    and reveals rotation-only's true quality. ``0.0`` when the interface yields no warp.
+    :func:`register_warps_to_coarse` on the two sections, reading the best pass of the warp
+    **bootstrap** (``match_fraction_search``) — not a single match, and not the decided
+    joins, which answer a different question. This matters: a single match badly
+    under-reads rotation-only (it keeps the scale-fit translation and never recovers the
+    residual), so a single-pass comparison would wrongly favour the overfit scale; the
+    bootstrap recovers the residual and reveals rotation-only's true quality. ``0.0`` when
+    the interface yields no warp.
     """
     r = register_warps_to_coarse(
         [coords_ref, coords_mov], [dict(IDENTITY), dict(seed)],
-        z_band_fraction=z_band_fraction, **match_kwargs,
+        face_zone_A=face_zone_A, **match_kwargs,
     )
     if not r.interfaces:
         return 0.0
-    return float(r.interfaces[0].confidence.get("match_fraction", 0.0))
+    return float(r.interfaces[0].confidence.get("match_fraction_search", 0.0))
 
 
 def gate_coarse_scale(
     coords_list,
     coarse_poses,
     *,
-    z_band_fraction: float = 0.15,
+    face_zone_A: float = FACE_ZONE_A,
     match_gate: float = 0.3,
     scale_margin: float = _SCALE_GATE_MARGIN,
     min_sv_dev: float = _SCALE_GATE_MIN_SV_DEV,
@@ -855,7 +890,7 @@ def gate_coarse_scale(
     :func:`rescue_coarse_poses` (which rescues a wrong rotation); the two target disjoint
     interfaces (rescue: match below gate; gate: rotation-only beats a committed scale).
 
-    :param full_match_fractions: optional per-interface ``match_fraction`` from the first
+    :param full_match_fractions: optional per-interface ``match_fraction_search`` from the first
         :func:`register_warps_to_coarse` pass, reused as the full-pose score (``None`` per
         entry forces a fresh score — pass ``None`` for any rescued interface whose rel
         changed). Saves one bootstrap registration per scored interface, exactly.
@@ -880,7 +915,7 @@ def gate_coarse_scale(
         # rescue's seed). Keeping the scale-fit translation instead misplaces the section
         # (that translation was fit FOR the bad scale); rotating in place lets the
         # register recover the true translation, the same way the export will.
-        mov_eps = _face(coords_list[k + 1], "bottom", z_band_fraction)
+        mov_eps = face_endpoints(coords_list[k + 1], "bottom", face_zone_A)
         if len(mov_eps) < 3:
             continue
         rot_rel = _centroid_rotation_seed(float(rel["Angle"]), mov_eps)
@@ -892,11 +927,11 @@ def gate_coarse_scale(
             full_match_fractions[k]
             if full_match_fractions is not None and full_match_fractions[k] is not None
             else _seed_match_fraction(
-                coords_list[k], coords_list[k + 1], rel, z_band_fraction, match_kwargs
+                coords_list[k], coords_list[k + 1], rel, face_zone_A, match_kwargs
             )
         )
         m_rot = _seed_match_fraction(
-            coords_list[k], coords_list[k + 1], rot_rel, z_band_fraction, match_kwargs
+            coords_list[k], coords_list[k + 1], rot_rel, face_zone_A, match_kwargs
         )
         if m_rot >= match_gate and m_rot > m_full + scale_margin:
             gated.append((k, float(np.linalg.det(linear_part(rel))), m_full, m_rot))

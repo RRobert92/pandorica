@@ -19,11 +19,11 @@ Layout:
     stitch        result accessors + stitched-output export (``export_stitched``)
     image_pose    image-only coarse poses (no-MT fallback)
     image_warp    image-fill residual warps for MT-free regions
-    geometry      pose <-> pixel math, boundary landmarks
+    geometry      pose <-> pixel math
     match         image block-matching metrics
     accel         GPU/CPU device selection
     coarse/       coarse rotation search (CPD, sweep, AP-polarity, fusion, hybrid)
-    matching/     endpoint matcher + low-level MT-endpoint geometry
+    matching/     boundary ends (mt_endpoints), search matcher + join decision (matcher)
     transform/    rigid solve, guarded TPS warp, slice applier, scale, diagnostics
     pipeline/     core.register_section_stack (engine), stitcher.stitch_sections
                   (full pipeline), QC

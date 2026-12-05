@@ -28,6 +28,7 @@ from pandorica.stitch.coarse.coarse_hybrid import (
     hybrid_coarse,
     HybridCoarseResult,
 )
+from pandorica.stitch.matching.mt_endpoints import FACE_ZONE_A
 from pandorica.stitch.pipeline.core import (
     register_section_stack,
     register_warps_to_coarse,
@@ -72,7 +73,7 @@ def stitch_sections(
     coords_list,
     section_images: Optional[Sequence] = None,
     coarse_poses: Optional[List[Pose]] = None,
-    z_band_fraction: float = 0.15,
+    face_zone_A: float = FACE_ZONE_A,
     allow_scale: bool = False,
     lambda_scale: float = 1.0,
     lambda_smooth: float = 0.0,
@@ -123,7 +124,7 @@ def stitch_sections(
         interface as it is solved. ``phase`` is ``"coarse"`` (rotation search) then
         ``"register"`` (match + warp); lets a caller stream live progress for a long
         stack instead of going silent until the whole solve returns.
-    :param z_band_fraction / allow_scale / lambda_scale / lambda_smooth /
+    :param face_zone_A / allow_scale / lambda_scale / lambda_smooth /
         match_kwargs: forwarded to the coarse + base pipeline.
     :return: a ``SerialStitchResult``. ``accepted`` requires the base pipeline to accept,
         no flagged coarse interface, AND every significant-rotation interface to be
@@ -139,7 +140,7 @@ def stitch_sections(
         # "coarse rotation" we report per interface is just the relative image-pose
         # angle, so interface_rows / continuity logging keep working.
         warp_kw = dict(
-            z_band_fraction=z_band_fraction,
+            face_zone_A=face_zone_A,
             warp_eps=warp_eps,
             warp_omega_max=warp_omega_max,
             warp_grid_n=warp_grid_n,
@@ -171,7 +172,7 @@ def stitch_sections(
             coords_list, list(coarse_poses),
             [it.confidence.get("match_fraction_single", it.qc.match_fraction)
              for it in base.interfaces],
-            z_band_fraction=z_band_fraction, match_gate=qc_min_match_fraction,
+            face_zone_A=face_zone_A, match_gate=qc_min_match_fraction,
             search_kwargs=rescue_sk, **match_kwargs,
         )
         # Scale-gate: drop an image-coarse scale the MTs reject (rotation-only matches
@@ -185,12 +186,12 @@ def stitch_sections(
         rescued_ks = {r[0] for r in rescues}
         reused_full_mf = [
             None if k in rescued_ks
-            else base.interfaces[k].confidence.get("match_fraction")
+            else base.interfaces[k].confidence.get("match_fraction_search")
             for k in range(len(base.interfaces))
         ]
         coarse_poses, scale_gates = gate_coarse_scale(
             coords_list, list(coarse_poses),
-            z_band_fraction=z_band_fraction, match_gate=qc_min_match_fraction,
+            face_zone_A=face_zone_A, match_gate=qc_min_match_fraction,
             full_match_fractions=reused_full_mf,
             **match_kwargs,
         )
@@ -235,7 +236,7 @@ def stitch_sections(
         hybrid = hybrid_coarse(
             coords_list,
             section_images,
-            z_band_fraction=z_band_fraction,
+            face_zone_A=face_zone_A,
             continuity_tol=continuity_tol,
             search_kwargs=search_kwargs,
             progress=(
@@ -245,7 +246,7 @@ def stitch_sections(
         base = register_section_stack(
             coords_list,
             coarse_angles=hybrid.angles,
-            z_band_fraction=z_band_fraction,
+            face_zone_A=face_zone_A,
             allow_scale=allow_scale,
             lambda_scale=lambda_scale,
             lambda_smooth=lambda_smooth,

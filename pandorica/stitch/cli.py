@@ -185,10 +185,11 @@ def run_stitch(
         them; a large jog means two different microtubules were joined. Conservative (``2.0``):
         on a healthy stack no near-vertical pair clears it.
     :param constellation_weight: blend in a local shape-context (neighbourhood-pattern) term
-        in the MT matcher (0 = off, current behaviour). In dense parallel bundles an MT and its
-        neighbour have near-identical position+tangent, so the assignment swaps them; this term
-        scores each pair on how well its whole local neighbourhood arrangement agrees, which a lone
-        neighbour does not reproduce. Try ~0.3–0.5; higher leans more on the pattern than distance.
+        in the search matcher that drives the warp search (0 = off). In dense parallel bundles
+        an MT and its neighbour have near-identical position+tangent, so the assignment swaps
+        them; this term scores each pair on how well its whole local neighbourhood arrangement
+        agrees, which a lone neighbour does not reproduce. Try ~0.3–0.5; higher leans more on
+        the pattern than distance. The join decision has its own neighbour term and ignores it.
     :param constellation_k: number of nearest boundary neighbours in the constellation
         descriptor (only used when ``constellation_weight > 0``).
     :param constellation_r_max_rho: constellation neighbour radius, in ρ (only used when

@@ -17,9 +17,7 @@ def test_package_imports():
     """The package and its core reusables import cleanly."""
     import pandorica.io.amira  # noqa: F401
     from pandorica.utils.pointcloud import pc_median_dist  # noqa: F401
-    from pandorica.stitch.matching.mt_endpoints import (  # noqa: F401
-        extract_boundary_endpoints,
-    )
+    from pandorica.stitch.matching.mt_endpoints import face_endpoints  # noqa: F401
 
 
 def test_rng_is_seeded(rng):

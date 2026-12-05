@@ -51,6 +51,7 @@ from qtpy.QtWidgets import (
 )
 
 from pandorica.stitch import geometry as geo
+from pandorica.stitch.matching.mt_endpoints import face_endpoints
 from pandorica.stitch import stitch as stitch
 from pandorica.napari import _geometry as npg
 from pandorica.stitch.dataset import Dataset, load_dataset
@@ -764,8 +765,8 @@ class CoarseGTWidget(QWidget):
         self.k = k
         coords = self.dataset.coords_list()
         # Convention (core): top(n)=high-Z fixed; bottom(n+1)=low-Z moving.
-        fixed_ep = geo.face_endpoints(coords[k], "top")
-        moving_ep = geo.face_endpoints(coords[k + 1], "bottom")
+        fixed_ep = face_endpoints(coords[k], "top")
+        moving_ep = face_endpoints(coords[k + 1], "bottom")
         self._fixed = geo.endpoints_xy(fixed_ep)
         self._moving = geo.endpoints_xy(moving_ep)
         self._center = self._moving.mean(0) if len(self._moving) else np.zeros(2)

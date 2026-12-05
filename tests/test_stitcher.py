@@ -36,9 +36,9 @@ def _make_stack(n_sections=4, m=12, seed=0):
     for k in range(n_sections - 1):
         glob = rng.uniform(-40, 40, size=(m, 2))
         for xy in apply_pose(invert_pose(gt[k]), glob):
-            add(k, xy, 5.0, 10.0)
+            add(k, xy, 1500.0, 3000.0)
         for xy in apply_pose(invert_pose(gt[k + 1]), glob):
-            add(k + 1, xy, 0.0, 5.0)
+            add(k + 1, xy, 0.0, 1500.0)
     return gt, [np.array(r, float) for r in rows]
 
 

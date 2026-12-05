@@ -32,9 +32,13 @@ run_stitch("path/to/sections")          # writes <dir>/stitched_output/
 * A section is an `[N, 4]` spatial graph of `[id, x, y, z]` points (microtubule
   centerlines); the in-plane warp acts on `(x, y)`, while `id` and `z` pass
   through untouched.
-* All thresholds are expressed in **ρ**, the median nearest-neighbour spacing of
-  a section (`transform/scale.py`), not raw pixels/nm. This makes the pipeline
-  **portable across voxel sizes** — there are no hard-coded length constants.
+* Coordinates are in **Å**. Gates that depend on how densely microtubules are
+  sampled (search distances, outlier residuals, warp safety) are expressed in
+  **ρ**, the median nearest-neighbour spacing between the boundary ends of a face
+  (`pipeline/core.py`, `_endpoint_rho`), which keeps them **portable across voxel sizes**. Lengths that describe
+  microtubule *geometry* are physical constants in Å: the boundary zone (100 nm),
+  the direction window behind a tip (15–115 nm), and the join model's candidate
+  radius (250 nm) and neighbour width (200 nm).
 * Convention (**Z-up**): a section's *top face* = high-Z, *bottom face* = low-Z;
   the physically-adjacent pair across the gap between section *n* and *n+1* is
   `top(n) ↔ bottom(n+1)`.
@@ -67,12 +71,38 @@ source and the MTs fit only the residual warp of step 5; the MT pose-solve of st
    pass resolves a flagged interface toward the trend of the confident ones only
    when one of its branches clearly fits (`coarse/coarse_hybrid.py`).
 
-3. **Endpoint matching.** An *enhanced Hungarian* matcher
-   (`matching/matcher.py`) keeps a one-to-one assignment but adds: **ρ-normalised
-   gates** (voxel-size portable), a **von Mises–Fisher** tangent term
-   (`1 − |cos Δθ|`, sign-agnostic since MT polarity is ambiguous), and
-   **outlier/duplicate rejection** via a robust rigid-fit residual gate *before*
-   any warp. It reports a confidence record (match fraction, shift coherence).
+3. **Boundary ends, then two matchers.** A microtubule's **tip** at a face is the end
+   of its traced path nearer that face, found along the path (sorting points by Z
+   picks an interior point of a wavy microtubule); it counts when it lies within
+   100 nm of the face, and its direction is the chord over 15–115 nm of path behind
+   the tip, skipping the last bit that manual tracing often bends
+   (`matching/mt_endpoints.py`). The ends are then paired twice, for two jobs
+   (`matching/matcher.py`):
+
+   * **Search matcher** (`match_sections`), for *alignment*: an *enhanced Hungarian*
+     one-to-one assignment with **ρ-normalised gates**, a **von Mises–Fisher**
+     tangent term (`1 − |cos Δθ|`, sign-agnostic since MT polarity is ambiguous),
+     crossing repair, a smoothness filter, and **outlier/duplicate rejection** via a
+     robust rigid-fit residual gate. It pairs as many ends as the gates allow, which
+     is what fitting a pose or a warp needs.
+   * **Join decision** (`decide_joins`), for *which microtubules continue*: every
+     candidate pair (within 250 nm in-plane and 60° in 3D) is scored by a
+     two-component mixture, *same microtubule* vs *unrelated end nearby*, fitted on
+     each interface by soft expectation-maximisation. The *same* component is a
+     Student-t (ν = 4) in-plane offset whose spread grows with the tips' summed
+     distance from the face, with more slack along the microtubule's in-plane
+     direction than across it (the ratio is learned, 1–4); offsets are measured
+     against the neighbours' shared shift (a Gaussian-kernel average over 200 nm);
+     and the 3D angle between the directions is half-normal. The *unrelated*
+     component is the local density of candidates and the observed angle
+     histogram. A continuation prior per face-distance bin (Beta-smoothed toward
+     a starting curve) enters as each end's log-odds. Pairs are chosen by a
+     maximum-weight assignment on the positive log likelihood ratios, so an end
+     stays unmatched unless joining it is more likely than not.
+
+   The search matcher reports the confidence record used by the rotation search and
+   the rescue (match fraction, shift coherence); the decided joins feed the final
+   warp, the QC certificate and the exported network.
 
 4. **Relative rigid fit + global pose solve.** Each interface yields a relative
    rigid transform; absolute section poses come from a **global least-squares
@@ -153,7 +183,31 @@ source and the MTs fit only the residual warp of step 5; the MT pose-solve of st
 ## Coarse→fine specifics (the image-coarse default)
 
 When volumes are present the global pose is the **image coarse** and the MTs add only
-the residual; a few behaviours are specific to that path:
+the residual. Each interface is handled in two stages (`pipeline/core.py`,
+`_find_joins`):
+
+```mermaid
+flowchart TB
+    E[Boundary ends of both faces<br/>tip within 100 nm, path-chord direction] --> P[Apply the image-coarse pose<br/>to the moving ends]
+    P --> S1[Stage 1 · search<br/>match_sections → guarded TPS → re-match<br/>up to 6 passes, keep the best frame]
+    S1 -->|search match fractions| R[Rescue / scale gate<br/>of the coarse pose]
+    S1 -->|best frame| S2[Stage 2 · decide<br/>decide_joins → warp on the joins → decide_joins]
+    S2 --> W[Refit one warp<br/>in the coarse frame]
+    W --> Q[QC certificate<br/>diffeomorphism gate + decided-join confidence]
+    Q --> C[Near-vertical jog cut]
+    C --> X[Export: joins chain the networks]
+```
+
+Stage 1 is unchanged from earlier releases: it wants many pins for the warp. Stage 2
+decides the joins in the frame stage 1 found, re-warps once on them and decides
+again; the final warp, the QC and the exported joins all use stage 2. The alignment
+checks read stage 1, on which they were tuned: the rotation rescue its *first* pass,
+before any warp could mask a wrong rotation, and the scale gate and the rescue's stretch
+recovery its best pass. The
+graph-only path (no volumes) solves the poses from search matches as before, then
+runs the same stage-2 decision in each interface's final frame.
+
+A few further behaviours are specific to the image-coarse path:
 
 * **Anisotropic stretch in the global pose.** The image coarse commits a per-axis
   `(sx, sy)` stretch (knife compression), not just a similarity — carried as an
@@ -170,8 +224,8 @@ the residual; a few behaviours are specific to that path:
   (`gate_coarse_scale`). Only the rescued/gated interfaces are re-warped — the rest are
   reused from the first pass, since their relative pose is invariant to the correction.
 * **Chaining is decoupled from the warp.** Whether two sections are *connected* (their
-  MT networks linked) is judged on **match quality** (`InterfaceQC.chainable`: coherent
-  matches above the fraction gate), independent of whether the pixel warp passed its
+  MT networks linked) is judged on **join quality** (`InterfaceQC.chainable`: coherent
+  decided joins above the fraction gate), independent of whether the pixel warp passed its
   diffeomorphism gate. A too-twisty warp is rejected (that gap keeps the coarse
   alignment) without blocking a clean connection.
 * **Gentle warp shaping.** The fine warp adds an optional **tangent-continuity** term
@@ -180,6 +234,13 @@ the residual; a few behaviours are specific to that path:
   guard; and a **near-vertical jog cut** (`cut_vertical_jog_rho`) that drops a
   split-blind near-vertical pair whose residual displacement is a local outlier (a
   wrong join the direction-based split cannot judge).
+
+**Measured accuracy.** On a curated five-section stack (an Amira Serial Section
+Aligner stitch, expert-reviewed; 1,226 joins) the image-coarse path reaches recall
+0.958, precision 0.900 and F1 0.928 (1.5.0: 0.749 / 0.829 / 0.787); wrong-partner
+joins fall from 82 to 6, and 115 of the 130 joins outside the curation go to pieces
+the curator deleted. The graph-only path reaches F1 0.936 (1.5.0 matcher: 0.574).
+Learned along/across slack ratios on that stack: 1.2–2.7.
 
 **Inspecting a run.** `run_stitch(..., save_inspect=True)` (CLI `--save-inspect`) writes
 `stitch_inspect.npz` — per-interface MT match lines, the warp field, `|curl|`, and QC —
@@ -195,11 +256,11 @@ inspect          per-interface match + warp bundle for the napari inspector (--s
 image_pose       image-coarse poses (primary with volumes; sole pose source with no MTs)
 contour_rotation image-only rotation cross-check (nuclear contour + organelle constellation)
 image_warp       image-fill residual warps for MT-free regions
-geometry         pose <-> pixel math, boundary landmarks
+geometry         pose <-> pixel math
 match            image block-matching metrics (multiprocessing-safe)
 accel            GPU/CPU device selection, memory-capped warp
 coarse/          rotation search (CPD, sweep, A–P polarity, fusion, hybrid)
-matching/        endpoint matcher + low-level MT-endpoint geometry
+matching/        boundary ends (mt_endpoints), search matcher + join decision (matcher)
 transform/       rigid solve, guarded TPS warp, slice applier, scale, diagnostics
 pipeline/        registration core, serial-section orchestrator, QC + verification
 ```
@@ -228,8 +289,9 @@ corrects); `serial_stitch` automates that workflow.
 | | SerialSectionAligner (Amira rigid-MLS) | `serial_stitch` |
 |---|---|---|
 | Deformation | rigid Moving Least Squares — can fold/swirl ("whirlpools") | regularised TPS guarded by `det J ≥ ε ∧ \|curl\| ≤ Ω`; unsafe fields rejected, never applied |
-| Thresholds | hard-coded pixel constants | everything in **ρ** (median NN spacing) → voxel-size portable |
+| Thresholds | hard-coded pixel constants | sampling gates in **ρ** (median end spacing) → voxel-size portable; microtubule geometry in physical Å |
 | Bad correspondences | clustered/duplicate matches triggered whirlpools | explicit outlier/duplicate rejection before warping |
+| Which ends join | operator decides | per-interface mixture model (same microtubule vs unrelated end); ends may stay unmatched |
 | Section poses | greedy chaining → exponential scale drift | global least-squares solve with scale→1 + smoothness priors |
 | Coarse rotation | local seed; large/ambiguous rotations missed | global endpoint search + rigid CPD with degeneracy diagnostics |
 | Sign ambiguity | resolved implicitly / can mis-stitch | biological A–P-polarity authority + ABSTAIN (never silently mis-signs) |
@@ -343,4 +405,8 @@ deformation modes, and biological priors all differ.
   `image_pose.py`; this geometry estimate is kept as the independent cross-check (the
   review flag) — on abstain the RANSAC rotation is retained and only the shift is dropped.
 - [ ] **Broader validation** — exercise across more datasets, voxel sizes, and
-  section counts; expand the regression suite with real-data fixtures.
+  section counts; expand the regression suite with real-data fixtures. One
+  curated ground truth exists (see *Measured accuracy*); more are needed.
+- [ ] **Automatic end classification** — read from the image whether a tip is a
+  real microtubule end (open or flared) or a cut end, and feed it to the join
+  decision as evidence. Needs more labelled examples first.

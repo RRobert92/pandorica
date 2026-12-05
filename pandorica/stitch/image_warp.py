@@ -49,6 +49,7 @@ from pandorica.stitch.transform.applier import (
     warp_volume_slicewise,
 )
 from pandorica.stitch import geometry as geo
+from pandorica.stitch.matching.mt_endpoints import face_endpoints
 from pandorica.stitch.stitch import _FramedWarp
 from pandorica.stitch.dataset import Dataset
 from pandorica.stitch.match import block_match, block_match_ncc
@@ -121,11 +122,11 @@ def _interface_prep(dataset, poses, mt_warps, faces, k, mask_radius_px):
         moving[None], inv, out_hw=fixed.shape, dtype=np.float32
     )[0]
     anchors = []
-    top_ep = geo.endpoints_xy(geo.face_endpoints(dataset.sections[k].coords, "top"))
+    top_ep = geo.endpoints_xy(face_endpoints(dataset.sections[k].coords, "top"))
     if len(top_ep):
         anchors.append(top_ep)
     bot_ep = geo.endpoints_xy(
-        geo.face_endpoints(dataset.sections[k + 1].coords, "bottom")
+        face_endpoints(dataset.sections[k + 1].coords, "bottom")
     )
     if len(bot_ep):
         anchors.append(apply_pose(rel, bot_ep))
