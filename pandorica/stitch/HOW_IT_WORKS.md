@@ -355,8 +355,8 @@ any bending could hide a wrong rotation.)
 
 On a hand-curated stitch of five serial sections, made with the earlier Amira
 Serial Section Aligner and checked by an expert (1,226 joins, after a review of
-43 disputed cases), version 1.6.0 finds **96%** of the curated joins, and **99%**
-of its joins are curated ones, leaving out 115 joins to pieces the curator
+43 disputed cases), version 1.6.1 finds **97%** of the curated joins, and **99%**
+of its joins are curated ones, leaving out 126 joins to pieces the curator
 deleted. Wrong-partner joins fell from 82 (version 1.5.0) to 6. One curated
 stack is still a small test: the numbers say the method works on this kind of
 data, not that every stack will look the same.

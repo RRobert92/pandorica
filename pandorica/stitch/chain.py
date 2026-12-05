@@ -16,7 +16,8 @@ spline per MT, instead of one disjoint spline per section it crosses.
 Design:
 
 * Union-find over ``(section_idx, mt_id)`` nodes.
-* For each interface ``k`` where ``InterfaceQC.accepted`` is True, union every
+* For each interface ``k`` where ``InterfaceQC.chainable`` is True (the caller
+  passes these flags as ``interface_accepted``), union every
   ``(k, ref_mt_id)`` with ``(k+1, mov_mt_id)``.
 * Flagged interfaces are *not* unioned — the chain breaks there. This keeps
   the global ID change visible exactly where the pipeline already says "I'm
@@ -231,100 +232,9 @@ def orient_chain_blocks(coords: np.ndarray, section_idx: np.ndarray) -> np.ndarr
     return np.concatenate(out_blocks, axis=0)
 
 
-def split_chains_at_joints(
-    coords: np.ndarray,
-    section_idx: np.ndarray,
-    *,
-    max_angle_deg: float = 45.0,
-) -> np.ndarray:
-    """
-    Break chains at joints where the OVERALL direction on each side disagrees.
-
-    The criterion is *not* the local bend at the joint. A microtubule whose two
-    halves are laterally shifted (e.g. from imperfect section alignment) has a
-    sharp local bend at the cut while the bulk direction of each half stays
-    the same — we want to KEEP that chain. Conversely, two unrelated MTs that
-    happened to be close at the cut have DIFFERENT bulk directions — we want
-    to BREAK that chain.
-
-    For each joint we therefore compute a chord through the whole sub-block on
-    each side (start → end of that section's contribution) **in XY** (the
-    user's viewing projection) and compare the two with a *signed* angle so a
-    fold-back reads as ~180°, not as ~0°. Sub-blocks shorter than 2 points
-    yield no signal — the joint is skipped.
-
-    The caller is expected to have run :func:`orient_chain_blocks` first so
-    each sub-block reads in a consistent direction.
-
-    :param coords: ``[N, ≥4]`` array, columns ``[gid, x, y, z, ...]``,
-        grouped by gid, with per-section sub-blocks oriented consistently.
-    :param section_idx: ``[N]`` int, the section each row came from.
-    :param max_angle_deg: max acceptable angle between the two sub-blocks'
-        overall direction vectors. Higher = more permissive.
-    :return: a new ``coords`` array with split chains assigned new gids (the
-        old gid is preserved on the first segment, subsequent segments get
-        fresh ids starting from ``max(gid) + 1``).
-    """
-    if coords.size == 0:
-        return coords.copy()
-    n = coords.shape[0]
-    gid = coords[:, 0].astype(np.int64).copy()
-    sec = np.asarray(section_idx).astype(np.int64)
-    next_id = int(gid.max()) + 1
-    cos_max = float(np.cos(np.deg2rad(max_angle_deg)))
-
-    i = 0
-    while i < n:
-        chain_start = i
-        g0 = gid[i]
-        while i < n and gid[i] == g0:
-            i += 1
-        chain_end = i
-        # Sub-block boundaries inside this chain.
-        boundaries = [chain_start]
-        for j in range(chain_start + 1, chain_end):
-            if sec[j] != sec[j - 1]:
-                boundaries.append(j)
-        boundaries.append(chain_end)
-        if len(boundaries) < 3:
-            continue  # single sub-block — no joint to test
-
-        for k in range(1, len(boundaries) - 1):
-            joint = boundaries[k]
-            pre_start, pre_end = boundaries[k - 1], boundaries[k]
-            post_start, post_end = boundaries[k], boundaries[k + 1]
-            if pre_end - pre_start < 2 or post_end - post_start < 2:
-                continue
-            # XY only (the projection the user judges) and SIGNED, so a
-            # 160° fold-back reads as 160°, not 20°. orient_chain_blocks
-            # has already ensured both chords flow in the chain's natural
-            # direction, so cos == 1 means "coherent" and the angular
-            # gate fires above ``max_angle_deg``.
-            v_pre = coords[pre_end - 1, 1:3] - coords[pre_start, 1:3]
-            v_post = coords[post_end - 1, 1:3] - coords[post_start, 1:3]
-            n_pre = float(np.linalg.norm(v_pre))
-            n_post = float(np.linalg.norm(v_post))
-            if n_pre < 1e-8 or n_post < 1e-8:
-                continue
-            cos_a = float(np.dot(v_pre, v_post)) / (n_pre * n_post)
-            if cos_a < cos_max:
-                # Overall directions disagree: split. Every row from this
-                # joint to the end of the (original) chain gets a fresh id;
-                # later joints inside this chain that also fail will overwrite
-                # the tail with another fresh id, producing one new gid per
-                # surviving split point.
-                gid[joint:chain_end] = next_id
-                next_id += 1
-
-    out = coords.copy()
-    out[:, 0] = gid.astype(coords.dtype)
-    return out
-
-
 def compute_chain_labels(
     coords: np.ndarray,
     section_idx: np.ndarray,
-    pre_split_gid: np.ndarray | None = None,
     local_window: int = 5,
 ) -> Dict[str, np.ndarray]:
     """
@@ -359,16 +269,10 @@ def compute_chain_labels(
       * ``edge_n_joints`` (int32) — number of joints = chain_length − 1.
       * ``edge_max_joint_angle_deg`` (float32) — worst LOCAL joint angle.
       * ``edge_max_joint_overall_deg`` (float32) — worst OVERALL joint angle.
-      * ``edge_was_split`` (int32, 0/1) — 1 if this filament's gid is one of
-        the fresh ids assigned by :func:`split_chains_at_joints`. Only
-        populated when ``pre_split_gid`` is given.
 
     :param coords: ``[N, ≥4]`` array, columns ``[gid, x, y, z, ...]``,
-        sorted by gid, with sub-blocks oriented and (optionally) split.
+        sorted by gid, with sub-blocks oriented.
     :param section_idx: ``[N]`` int, the section each row came from.
-    :param pre_split_gid: optional ``[N]`` array of the gid each row had
-        *before* :func:`split_chains_at_joints`. Used to compute
-        ``edge_was_split``. Pass ``None`` to skip.
     :param local_window: number of points on each side of a joint used for
         the local-bend computation. Larger = smoother (averages over more
         tracing noise), smaller = more local. Default 5.
@@ -383,7 +287,6 @@ def compute_chain_labels(
             "edge_n_joints": np.zeros(0, dtype=np.int32),
             "edge_max_joint_angle_deg": np.zeros(0, dtype=np.float32),
             "edge_max_joint_overall_deg": np.zeros(0, dtype=np.float32),
-            "edge_was_split": np.zeros(0, dtype=np.int32),
         }
     n = coords.shape[0]
     gid = coords[:, 0].astype(np.int64)
@@ -396,7 +299,6 @@ def compute_chain_labels(
     n_joints: List[int] = []
     max_local: List[float] = []
     max_overall: List[float] = []
-    was_split: List[int] = []
 
     # All angle calculations operate in XY only — that is the projection
     # the eye sees in napari when looking down the Z axis (the usual
@@ -513,15 +415,6 @@ def compute_chain_labels(
         max_local.append(worst_local)
         max_overall.append(worst_overall)
 
-        if pre_split_gid is not None:
-            current_gid = int(gid[chain_start])
-            originated_pre_split = bool(
-                np.any(np.asarray(pre_split_gid).astype(np.int64) == current_gid)
-            )
-            was_split.append(0 if originated_pre_split else 1)
-        else:
-            was_split.append(0)
-
     return {
         "point_section_idx": point_section_idx,
         "point_at_joint": point_at_joint,
@@ -531,5 +424,4 @@ def compute_chain_labels(
         "edge_n_joints": np.array(n_joints, dtype=np.int32),
         "edge_max_joint_angle_deg": np.array(max_local, dtype=np.float32),
         "edge_max_joint_overall_deg": np.array(max_overall, dtype=np.float32),
-        "edge_was_split": np.array(was_split, dtype=np.int32),
     }

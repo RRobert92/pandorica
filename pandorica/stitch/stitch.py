@@ -324,7 +324,6 @@ def export_stitched(
     mt_pad_frac: float = 0.05,
     interface_id_pairs: Optional[Sequence] = None,
     interface_accepted: Optional[Sequence[bool]] = None,
-    chain_split_max_angle_deg: float = 45.0,
 ) -> Dict[str, str]:
     """
     Write a stitched volume + merged microtubule graph under the solved poses.
@@ -381,14 +380,6 @@ def export_stitched(
     :param interface_accepted: parallel ``[n-1]`` booleans (one per interface)
         telling the chain builder which joints to extend across. Required
         whenever ``interface_id_pairs`` is given.
-    :param chain_split_max_angle_deg: post-chain joint check — after building
-        chains, every joint is examined and the chain is split there if the
-        OVERALL direction of the sub-block on each side disagrees by more
-        than this angle (deg). Default 45°. A real MT cut and laterally
-        shifted at a section boundary has a sharp local bend but the same
-        overall direction on each side, so it survives this check; two
-        unrelated MTs that got joined will have different overall directions
-        and the chain breaks there.
     :return: dict of written paths (``volume``, ``graph``, ``log`` as available).
     """
     from pandorica.io.amira import (
@@ -739,13 +730,11 @@ def export_stitched(
             # continuously across joints. **Do NOT sort by Z** — a real MT
             # bends through 3D space and its Z is not monotonic; Z-sorting
             # produces zigzags in any non-Z-monotonic spline.
-            # After orientation, a second pass breaks chains at joints where
-            # the OVERALL direction on each side disagrees (the matcher's
-            # filter only sees a coarse 20%-of-MT tangent, so it misses
-            # cases visible only in the final transformed geometry).
+            # Every join is exported as decided: the join decision already
+            # judged each pair (including the 3D angle between the tips), so
+            # no joint is cut here.
             from pandorica.stitch.chain import (
                 orient_chain_blocks,
-                split_chains_at_joints,
                 compute_chain_labels,
             )
 
@@ -754,18 +743,6 @@ def export_stitched(
             merged_arr = merged_arr[order]
             sec_arr = sec_arr[order]
             merged_arr = orient_chain_blocks(merged_arr, sec_arr)
-            pre_split_gid = merged_arr[:, 0].astype(np.int64).copy()
-            merged_arr = split_chains_at_joints(
-                merged_arr, sec_arr, max_angle_deg=chain_split_max_angle_deg
-            )
-            # Re-sort by the (possibly new) gids so the writer's same-gid
-            # contiguity rule still holds. Splits assigned fresh ids to
-            # *suffixes* of existing chain blocks, which can leave the
-            # array's gid sequence non-monotonic.
-            order = np.argsort(merged_arr[:, 0].astype(np.int64), kind="stable")
-            merged_arr = merged_arr[order]
-            sec_arr = sec_arr[order]
-            pre_split_gid = pre_split_gid[order]
             # Drop single-point filaments here (with our tracking arrays in
             # lockstep) so the writer doesn't drop them again and silently
             # misalign our per-point / per-edge labels.
@@ -777,13 +754,12 @@ def export_stitched(
             )
             merged_arr = merged_arr[_keep_mask]
             sec_arr = sec_arr[_keep_mask]
-            pre_split_gid = pre_split_gid[_keep_mask]
             n_filaments = int(np.unique(merged_arr[:, 0]).size)
 
             # Diagnostic labels — let the user colour chains by their score
             # in napari and tell us whether the metric correlates with what
             # they think is right or wrong.
-            labels = compute_chain_labels(merged_arr, sec_arr, pre_split_gid)
+            labels = compute_chain_labels(merged_arr, sec_arr)
             write_fields = {
                 "point_int_fields": {
                     "SectionIdx": labels["point_section_idx"],
@@ -796,7 +772,6 @@ def export_stitched(
                 "edge_int_fields": {
                     "ChainLength": labels["edge_chain_length"],
                     "NJoints": labels["edge_n_joints"],
-                    "WasSplit": labels["edge_was_split"],
                 },
                 "edge_float_fields": {
                     "MaxJointAngleDeg": labels["edge_max_joint_angle_deg"],

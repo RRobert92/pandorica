@@ -138,8 +138,8 @@ def assess_interface(
     # certificate governs whether the fine *pixel* warp is safe to apply, but MT
     # chaining only needs trustworthy correspondences. An interface whose matches
     # are coherent (fraction + shift) is safe to CHAIN even when its warp is too
-    # twisty to apply — the volume already falls back to coarse there, and the
-    # downstream orient/split cuts any individual joints that don't continue.
+    # twisty to apply — the volume already falls back to coarse there. Each
+    # individual joint was already judged by the join decision.
     chainable = (
         match_fraction >= min_match_fraction
         and incoherence <= max_shift_incoherence_rho

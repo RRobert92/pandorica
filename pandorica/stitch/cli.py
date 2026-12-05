@@ -181,8 +181,8 @@ def run_stitch(
         forces a whirlpool nor smooths a wrong (near-vertical) match into a convincing fake.
     :param cut_vertical_jog_rho: cut a NEAR-VERTICAL matched pair from chaining when its
         residual lateral jog (after coarse+warp) exceeds this many ρ (``0`` = off). Such pairs
-        have no reliable in-plane direction, so the direction-based chain split can't judge
-        them; a large jog means two different microtubules were joined. Conservative (``2.0``):
+        have no reliable in-plane direction to judge them by; a large jog means two different
+        microtubules were joined. Conservative (``2.0``):
         on a healthy stack no near-vertical pair clears it.
     :param constellation_weight: blend in a local shape-context (neighbourhood-pattern) term
         in the search matcher that drives the warp search (0 = off). In dense parallel bundles

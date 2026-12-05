@@ -251,8 +251,8 @@ def _cut_vertical_jog(id_pairs, mov_xy, ref_xy, mov_dirs, ref_dirs, rho, jog_rho
     NOT separate wrong from right — a true pair in a deformed region also has a large coarse jog
     (and the warp bootstrap recovers it), so cutting on absolute jog also cuts good pairs (even
     on healthy stacks). Only the deviation from the LOCAL consensus is specific to a bad match.
-    Restricted to NEAR-VERTICAL pairs: a reliable in-plane tangent would let the direction-based
-    chain split judge the pair instead. Conservative; ``jog_rho <= 0`` disables it.
+    Restricted to NEAR-VERTICAL pairs, which have no reliable in-plane tangent to judge them by.
+    Conservative; ``jog_rho <= 0`` disables it.
     """
     n = len(id_pairs)
     if jog_rho <= 0 or n < k + 2 or len(mov_xy) != n or len(ref_xy) != n:

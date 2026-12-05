@@ -232,14 +232,15 @@ A few further behaviours are specific to the image-coarse path:
   (`warp_tangent_weight`) that nudges matched shallow-MT stubs to continue smoothly
   across the seam (minimises "stairs"), staying subordinate to the diffeomorphism
   guard; and a **near-vertical jog cut** (`cut_vertical_jog_rho`) that drops a
-  split-blind near-vertical pair whose residual displacement is a local outlier (a
-  wrong join the direction-based split cannot judge).
+  near-vertical pair whose residual displacement is a local outlier (a wrong join
+  that has no reliable in-plane direction to judge it by).
 
 **Measured accuracy.** On a curated five-section stack (an Amira Serial Section
 Aligner stitch, expert-reviewed; 1,226 joins) the image-coarse path reaches recall
-0.958, precision 0.900 and F1 0.928 (1.5.0: 0.749 / 0.829 / 0.787); wrong-partner
-joins fall from 82 to 6, and 115 of the 130 joins outside the curation go to pieces
-the curator deleted. The graph-only path reaches F1 0.936 (1.5.0 matcher: 0.574).
+0.970, precision 0.894 and F1 0.930 (1.6.0: 0.958 / 0.900 / 0.928, which cut 26
+decided joins at export; 1.5.0: 0.749 / 0.829 / 0.787); wrong-partner joins fall from
+82 to 6, and 126 of the 141 joins outside the curation go to pieces the curator
+deleted. The graph-only path reaches F1 0.936 (1.5.0 matcher: 0.574).
 Learned along/across slack ratios on that stack: 1.2–2.7.
 
 **Inspecting a run.** `run_stitch(..., save_inspect=True)` (CLI `--save-inspect`) writes

@@ -53,7 +53,8 @@ def _read_graph_layer(path: str) -> LayerData:
     """Read a spatial graph; return a Shapes layer with one path per filament.
 
     Per-edge diagnostic fields written by pandorica's stitcher (``ChainLength``,
-    ``MaxJointAngleDeg``, ``NJoints``, ``WasSplit``) are attached to the layer
+    ``MaxJointAngleDeg``, ``NJoints``; ``WasSplit`` in files from 1.6.0 and
+    earlier) are attached to the layer
     as ``properties``. The default colour is a uniform yellow — use the
     ``Spatial Graph Inspector`` widget to colour by those properties
     interactively, or change Edge → "Choose property" in the layer controls.

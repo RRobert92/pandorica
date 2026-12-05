@@ -14,7 +14,6 @@ from pandorica.stitch.chain import (
     chain_filaments,
     compute_chain_labels,
     orient_chain_blocks,
-    split_chains_at_joints,
 )
 
 
@@ -294,102 +293,6 @@ def test_orient_multiple_chains_independent():
 
 
 # --------------------------------------------------------------------------- #
-# split_chains_at_joints (post-chain overall-direction splitter)
-# --------------------------------------------------------------------------- #
-def test_split_keeps_chain_with_lateral_shift():
-    # A single MT cut at the section boundary and shifted +Y by 5 units.
-    # LOCAL bend at the joint is ~90°, but the overall direction of each
-    # half is +X — the chain must SURVIVE.
-    rows = [
-        (0, 0.0, 0.0, 0.0),
-        (0, 5.0, 0.0, 0.0),
-        (0, 10.0, 0.0, 0.0),    # tail of section 0, pointing +X
-        (0, 10.0, 5.0, 0.0),    # head of section 1 — lateral jump +Y
-        (0, 15.0, 5.0, 0.0),
-        (0, 20.0, 5.0, 0.0),    # tail of section 1, pointing +X
-    ]
-    coords = _coords(rows)
-    sections = np.array([0, 0, 0, 1, 1, 1])
-    out = split_chains_at_joints(coords, sections, max_angle_deg=45.0)
-    # All rows stay the same gid — overall direction agrees (+X on both sides).
-    assert np.all(out[:, 0] == 0)
-
-
-def test_split_breaks_chain_with_perpendicular_overall_direction():
-    # Two unrelated MTs that happened to be joined: section 0 points +X,
-    # section 1 points +Y. Overall directions disagree by 90° → SPLIT.
-    rows = [
-        (0, 0.0, 0.0, 0.0),
-        (0, 10.0, 0.0, 0.0),    # tail of section 0, overall +X
-        (0, 10.0, 0.0, 1.0),
-        (0, 10.0, 10.0, 1.0),   # section 1, overall +Y
-    ]
-    coords = _coords(rows)
-    sections = np.array([0, 0, 1, 1])
-    out = split_chains_at_joints(coords, sections, max_angle_deg=45.0)
-    # gid changes at the joint: two different filaments now.
-    assert out[0, 0] == out[1, 0]      # section 0 keeps gid 0
-    assert out[2, 0] == out[3, 0]      # section 1 has its own gid
-    assert out[0, 0] != out[2, 0]
-
-
-def test_split_handles_three_section_chain_with_one_bad_joint():
-    # Three sections, all pointing roughly +X, except section 1 points +Y.
-    # The two bad joints (0↔1 and 1↔2) BOTH split → 3 filaments.
-    rows = [
-        (0, 0.0, 0.0, 0.0),     # section 0, +X
-        (0, 5.0, 0.0, 0.0),
-        (0, 0.0, 5.0, 1.0),     # section 1, +Y
-        (0, 0.0, 10.0, 1.0),
-        (0, 10.0, 0.0, 2.0),    # section 2, +X
-        (0, 15.0, 0.0, 2.0),
-    ]
-    coords = _coords(rows)
-    sections = np.array([0, 0, 1, 1, 2, 2])
-    out = split_chains_at_joints(coords, sections, max_angle_deg=45.0)
-    # Three distinct gids: original 0 keeps first sub-block, two new ids.
-    gids = out[:, 0]
-    assert len({gids[0], gids[2], gids[4]}) == 3
-
-
-def test_split_skips_short_sub_blocks():
-    # A 1-point sub-block can't give a direction — joint is skipped, chain stays.
-    rows = [
-        (0, 0.0, 0.0, 0.0),
-        (0, 1.0, 0.0, 0.0),
-        (0, 0.0, 100.0, 1.0),   # only 1 point in section 1
-        (0, 100.0, 0.0, 2.0),   # only 1 point in section 2
-    ]
-    coords = _coords(rows)
-    sections = np.array([0, 0, 1, 2])
-    out = split_chains_at_joints(coords, sections, max_angle_deg=45.0)
-    assert np.all(out[:, 0] == 0)  # nothing to split — direction undefined
-
-
-def test_split_independent_chains():
-    # Two chains side by side. One should split, the other should survive.
-    rows = [
-        # Chain 0: shifts laterally but keeps direction → keep.
-        (0, 0.0, 0.0, 0.0),
-        (0, 10.0, 0.0, 0.0),
-        (0, 10.0, 5.0, 1.0),
-        (0, 20.0, 5.0, 1.0),
-        # Chain 1: 90° turn at the joint → split.
-        (1, 100.0, 0.0, 0.0),
-        (1, 110.0, 0.0, 0.0),
-        (1, 110.0, 0.0, 1.0),
-        (1, 110.0, 10.0, 1.0),
-    ]
-    coords = _coords(rows)
-    sections = np.array([0, 0, 1, 1, 0, 0, 1, 1])
-    out = split_chains_at_joints(coords, sections, max_angle_deg=45.0)
-    # Chain 0 untouched (lateral shift, same overall direction).
-    assert out[0, 0] == out[3, 0]
-    # Chain 1 split at joint.
-    assert out[4, 0] != out[6, 0]
-
-
-# --------------------------------------------------------------------------- #
 # compute_chain_labels (diagnostic output)
 # --------------------------------------------------------------------------- #
 def test_labels_single_section_mt_is_clean():
@@ -466,21 +369,6 @@ def test_labels_local_vs_overall_distinguish():
     # post = (10,5)→(11,5) direction (1,0). Angle between ≈ 63°. Local
     # captures the visual sharpness.
     assert L["edge_max_joint_angle_deg"][0] > 45.0
-
-
-def test_labels_was_split_marks_split_descendants():
-    # Two filaments after a split; gid 0 was original (pre-split), gid 7 is fresh.
-    rows = [
-        (0, 0.0, 0.0, 0.0),
-        (0, 1.0, 0.0, 0.0),
-        (7, 5.0, 5.0, 1.0),
-        (7, 6.0, 5.0, 1.0),
-    ]
-    coords = _coords(rows)
-    sections = np.array([0, 0, 1, 1])
-    pre_split = np.array([0, 0, 0, 0])  # both used to be gid 0; split made gid 7
-    L = compute_chain_labels(coords, sections, pre_split)
-    assert L["edge_was_split"].tolist() == [0, 1]
 
 
 # --------------------------------------------------------------------------- #

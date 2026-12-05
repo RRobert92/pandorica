@@ -1222,8 +1222,9 @@ class SpatialGraphInspectorWidget(QWidget):
     """Load one ``.am`` spatial graph and inspect its per-filament diagnostics.
 
     Each filament becomes one path in a Shapes layer; per-edge labels written
-    by the stitcher (``ChainLength``, ``MaxJointAngleDeg``, ``NJoints``,
-    ``WasSplit``) are attached as napari ``properties`` and can be used to
+    by the stitcher (``ChainLength``, ``MaxJointAngleDeg``, ``NJoints``;
+    ``WasSplit`` in files from 1.6.0 and earlier) are attached as napari
+    ``properties`` and can be used to
     colour or filter the view. Optionally, points marked ``AtJoint == 1`` get
     a separate Points layer coloured by ``JointAngleDeg`` so you can see
     exactly where each chain crosses a section.

@@ -7,6 +7,31 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.6.1] — 2026-12-05
+
+The export no longer cuts decided microtubule joins. Every join the join decision makes is now one
+continuous filament in the output graph.
+
+| curated stack, image-coarse path | recall | precision | F1 | wrong-partner joins |
+|---|---|---|---|---|
+| 1.6.0 | 0.958 | 0.900 | 0.928 | 6 |
+| 1.6.1 | 0.970 | 0.894 | 0.930 | 6 |
+
+Precision dips because 11 restored joins go to pieces the curator deleted; without those joins it stays
+0.987.
+
+### Removed
+
+- **The export joint split (`split_chains_at_joints`, the `chain_split_max_angle_deg` setting of
+  `export_stitched`) and the `WasSplit` edge field it wrote.** It cut a decided join when the XY chords
+  of the two section pieces pointed more than 45° apart. A steep microtubule moves only a few
+  nanometres sideways within a section, so that chord is mostly tracing noise. On four stacks it cut
+  266 decided joins (curated stack 26, MaleMeiosis 33, FemalePN 44, Monopoles 163). On the curated
+  stack 15 were curated joins, 11 went to pieces the curator deleted and none was wrong; the cuts on
+  the other three stacks were judged good on review. The join decision already rejects pairs whose 3D
+  travel directions differ by more than 60°. The napari inspector still reads `WasSplit` from older
+  files.
+
 ## [1.6.0] — 2026-12-05
 
 Microtubule joins are now decided by a fitted model instead of a forced one-to-one pairing, and boundary
