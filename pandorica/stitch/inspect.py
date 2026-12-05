@@ -34,7 +34,7 @@ from typing import List, Sequence
 
 import numpy as np
 
-from pandorica.stitch.pipeline.core import _face
+from pandorica.stitch.matching.mt_endpoints import FACE_ZONE_A, face_endpoints
 from pandorica.stitch.transform.solver import Pose, apply_pose, invert_pose
 
 
@@ -71,7 +71,7 @@ def write_inspection_bundle(
     poses: Sequence[Pose],
     section_names: Sequence[str],
     out_path: str,
-    z_band_fraction: float = 0.15,
+    face_zone_A: float = FACE_ZONE_A,
     grid_n: int = 48,
     vec_stride: int = 3,
 ) -> str:
@@ -90,8 +90,8 @@ def write_inspection_bundle(
     meta: List[dict] = []
 
     for k, iface in enumerate(interfaces):
-        ref_eps = _face(coords_list[k], "top", z_band_fraction)
-        mov_eps = _face(coords_list[k + 1], "bottom", z_band_fraction)
+        ref_eps = face_endpoints(coords_list[k], "top", face_zone_A)
+        mov_eps = face_endpoints(coords_list[k + 1], "bottom", face_zone_A)
         ref_by_id = {int(e["id"]): np.asarray(e["pos"][:2], float) for e in ref_eps}
         mov_by_id = {int(e["id"]): np.asarray(e["pos"][:2], float) for e in mov_eps}
 
@@ -144,7 +144,7 @@ def write_inspection_bundle(
     manifest = {
         "n_interfaces": len(interfaces),
         "frame": "graph_output_A (x, y)",
-        "z_band_fraction": z_band_fraction,
+        "face_zone_A": face_zone_A,
         "interfaces": meta,
     }
     np.savez_compressed(out_path, manifest=np.array(json.dumps(manifest)), **arrays)

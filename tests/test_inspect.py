@@ -64,7 +64,7 @@ def test_curl_grid_recovers_shear_curl():
 # --------------------------------------------------------------------------- #
 # write_inspection_bundle round-trip
 # --------------------------------------------------------------------------- #
-def _fake_face(coords, face, zbf):
+def _fake_face(coords, face, zone_A):
     base = 0.0 if face == "bottom" else 10.0
     return [
         {"id": i, "pos": np.array([i * 100.0, base, 0.0]), "dir": np.array([0.0, 0.0, 1.0])}
@@ -73,7 +73,7 @@ def _fake_face(coords, face, zbf):
 
 
 def test_write_bundle_roundtrip(tmp_path, monkeypatch):
-    monkeypatch.setattr(insp, "_face", _fake_face)
+    monkeypatch.setattr(insp, "face_endpoints", _fake_face)
     iface = SimpleNamespace(
         warp=_FakeWarp(a=0.3, accepted=False),  # rejected warp, still rendered
         qc=SimpleNamespace(chainable=True, accepted=False, match_fraction=0.74,

@@ -23,6 +23,7 @@ The contract under test, which encodes the architecture decision:
 import numpy as np
 import pytest
 
+from pandorica.stitch.matching.mt_endpoints import face_endpoints
 from pandorica.stitch.pipeline import core
 from pandorica.stitch.pipeline.stitcher import stitch_sections
 from pandorica.stitch.transform.solver import (
@@ -73,9 +74,9 @@ def _stack(gt, m=14, seed=0, residual=None, spread=(40.0, 40.0)):
         loc_k = apply_pose(invert_pose(gt[k]), glob)          # ref: sec k top (high-z)
         loc_k1 = apply_pose(invert_pose(gt[k + 1]), glob_mov)  # mov: sec k+1 bot (low-z)
         for xy in loc_k:
-            add_vertical(k, xy, 5.0, 10.0)
+            add_vertical(k, xy, 1500.0, 3000.0)
         for xy in loc_k1:
-            add_vertical(k + 1, xy, 0.0, 5.0)
+            add_vertical(k + 1, xy, 0.0, 1500.0)
     return [np.array(r, dtype=float) for r in rows]
 
 
@@ -86,7 +87,7 @@ def _poses_match(got, want):
 
 
 def _ref_xy(coords_k):
-    return core._xy(core._face(coords_k, "top", 0.15))
+    return core._xy(face_endpoints(coords_k, "top"))
 
 
 # --------------------------------------------------------------------------- #
@@ -331,7 +332,7 @@ def test_gate_scale_reuse_matches_recompute():
     bad = [dict(gt[0]), pose_from_matrix(R @ S, R @ ((np.eye(2) - S) @ c0) + t)]
 
     first = core.register_warps_to_coarse(coords, bad)
-    mf = [it.confidence.get("match_fraction") for it in first.interfaces]
+    mf = [it.confidence.get("match_fraction_search") for it in first.interfaces]
 
     p_recompute, g_recompute = core.gate_coarse_scale(coords, [dict(p) for p in bad])
     p_reuse, g_reuse = core.gate_coarse_scale(
@@ -418,10 +419,44 @@ def test_evaluate_seed_fit_false_keeps_seed_as_rel():
     gt = _coarse_chain(2)
     coords = _stack(gt, m=16, seed=4)
     rel = compose_poses(invert_pose(gt[0]), gt[1])
-    ref_eps = core._face(coords[0], "top", 0.15)
-    mov_eps = core._face(coords[1], "bottom", 0.15)
+    ref_eps = face_endpoints(coords[0], "top")
+    mov_eps = face_endpoints(coords[1], "bottom")
     rho = core._endpoint_rho(ref_eps)
     out = core._evaluate_seed(rel, ref_eps, mov_eps, rho, False, {}, fit=False)
     assert out is not None
     for key in ("Angle", "Tx", "Ty", "Scale"):
         assert out["rel"][key] == pytest.approx(rel[key], abs=1e-9)
+
+
+def test_pose_maps_directions_through_its_linear_part_as_unit_vectors():
+    d = np.array([np.sin(np.radians(45.0)), 0.0, np.cos(np.radians(45.0))])
+    ep = [{"id": 0, "pos": np.array([100.0, 0.0, 0.0]), "dir": d, "zgap": 0.0}]
+    stretched = pose_from_matrix(np.diag([1.1, 0.95]) @ linear_part(make_pose(90.0)),
+                                 np.array([5.0, 7.0]))
+    out = core._apply_pose_to_endpoints(ep, stretched)[0]["dir"]
+    assert np.linalg.norm(out) == pytest.approx(1.0)
+    want = np.array([0.0, 0.95 * d[0], d[2]])          # rotated to +y, then stretched
+    assert out == pytest.approx(want / np.linalg.norm(want))
+
+
+def test_a_rotated_coarse_pose_leaves_continuing_directions_continuous():
+    # Tilted microtubules continue across the gap; the moving section is stored rotated
+    # by -30 degrees and the coarse pose undoes it. The QC tangent break must be ~0.
+    rel = make_pose(30.0, 0.0, 0.0)
+    inv = invert_pose(rel)
+    d = np.array([0.5, 0.0, np.sqrt(0.75)])
+    d_mov = np.r_[apply_pose({**inv, "Tx": 0.0, "Ty": 0.0}, d[None, :2])[0], d[2]]
+    top, bottom = [], []
+    for k, (a, b) in enumerate((a, b) for a in range(8) for b in range(8)):
+        g = np.array([a, b], float) * 800.0
+        g_mov = apply_pose(inv, g[None])[0]
+        z_top = np.arange(1500.0, 3001.0, 100.0)
+        z_bot = np.arange(0.0, 1501.0, 100.0)
+        top.append(np.column_stack([np.full(len(z_top), k),
+                                    g + np.outer((z_top - 3000.0) / d[2], d[:2]), z_top]))
+        bottom.append(np.column_stack([np.full(len(z_bot), k),
+                                       g_mov + np.outer(z_bot / d[2], d_mov[:2]), z_bot]))
+    r = core.register_warps_to_coarse([np.vstack(top), np.vstack(bottom)], [dict(IDENTITY), rel])
+    it = r.interfaces[0]
+    assert len(it.id_pairs) >= 60
+    assert it.qc.tangent_discontinuity_deg < 2.0

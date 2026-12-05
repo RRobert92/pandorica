@@ -7,8 +7,49 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.6.0] — 2026-12-05
+
+Microtubule joins are now decided by a fitted model instead of a forced one-to-one pairing, and boundary
+ends are read along each microtubule's path. First release measured against a curated ground truth: a
+5-section Amira Serial Section Aligner stitch (1,226 joins after expert review of 43 disputed cases).
+
+| curated stack, image-coarse path | recall | precision | F1 | wrong-partner joins |
+|---|---|---|---|---|
+| 1.5.0 | 0.749 | 0.829 | 0.787 | 82 |
+| 1.6.0 | 0.958 | 0.900 | 0.928 | 6 |
+
+Precision counts joins to pieces the curator deleted as wrong (115 in 1.6.0); without them it is 0.987
+(1.5.0: 0.913). The graph-only path rises from F1 0.574 to 0.936 on the same stack.
+
+### Added
+
+- **Join decision (`matching.matcher.decide_joins`).** For every candidate pair of boundary ends (within
+  250 nm in-plane and 60° in 3D) a two-component mixture, fitted per interface by soft
+  expectation-maximisation, weighs *same microtubule* against *unrelated end nearby*: a Student-t offset
+  whose spread grows with the tips' distance from the face, with more slack along the microtubule than
+  sideways (the ratio is learned per interface); each offset measured against the neighbours' shared shift;
+  the 3D angle between the two travel directions; a continuation prior per face-distance bin (Beta prior);
+  and the local density of candidates. Pairs are kept by a maximum-weight assignment on the positive log
+  likelihood ratios, so an end may stay unmatched.
+- **Two stages per interface** (`pipeline.core._find_joins`): stage 1 searches the warp exactly as before
+  (search matcher + guarded-warp bootstrap); stage 2 decides the joins in the best frame found, re-warps once
+  on them and decides again. The same decision now runs on the graph-only path.
+
 ### Changed
 
+- **Boundary ends are read along the path** (`matching.mt_endpoints.face_endpoints`). The old extraction
+  sorted a microtubule's points by Z, so a wavy or flat microtubule could report an interior point as its
+  end. The tip is now the path end nearer the face; the direction is the chord over 15–115 nm of path
+  behind the tip, skipping the last 15 nm that manual tracing often bends. Each end carries `zgap`, its
+  distance from the face.
+- **Boundary zone: within 100 nm of the face** (`face_zone_A=1000`, Å) instead of the outer 15% of each
+  section's Z range (about 30 nm). Ends deeper in the zone rarely continue; the continuation prior learns
+  how rarely. Microtubule-geometry lengths are now physical constants in Å; sampling-dependent gates stay in
+  ρ. Graph coordinates must be in Å, as the search matcher's distance clamp already assumed.
+- The QC match fraction and the chainable verdict now describe the decided joins. The rotation
+  rescue, the scale gate and the rescue's stretch recovery still read the search matcher, on which
+  their thresholds were tuned: the first pass (`match_fraction_single`) and the best bootstrap pass
+  (new `match_fraction_search` in the confidence record).
 - Project standard v1 (Pandorica Scientific): every file header names PANDORICA and the SPDX licence; all URLs point
   to `github.com/pandorica-scientific/pandorica` (README citation, pyproject, LICENSE notice, CLI banner);
   `CITATION.cff` added and kept in step with `_version.py` by `scripts/sync_version.py`; this file renamed from
@@ -16,6 +57,25 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 - Tests read the private dataset path from `PANDORICA_TEST_DATA` (`TARDIS_TEST_DATA` still works); the personal
   default path was removed, so data tests skip unless the variable is set.
 - CI runs the test suite on every push and pull request; Dependabot groups minor and patch updates monthly.
+- Synthetic pipeline tests use 3,000 Å thick sections, so the face zone behaves as on real data.
+
+### Removed
+
+- `transform.scale.boundary_landmarks`, `geometry.face_endpoints`, `core._face`, and the
+  `z_band_fraction` keyword of `stitch_sections`, `register_section_stack`, `register_warps_to_coarse`,
+  `rescue_coarse_poses`, `gate_coarse_scale`, `hybrid_coarse` and `write_inspection_bundle`. Use
+  `matching.mt_endpoints.face_endpoints(coords, "top" | "bottom", zone_A)` and `face_zone_A`. The new
+  function uses the intuitive face labels (`"top"` = high Z); the old one had them reversed.
+
+### Fixed
+
+- The moving section's end directions were rotated twice before the warp's tangent term and the QC
+  tangent check (image-coarse path), and before the tangent term and the seed score of the
+  graph-only path; the error equalled the relative rotation. A pose with a stretch also left the
+  directions longer or shorter than unit length; they now follow the pose's linear part and are
+  renormalised.
+- Dataset loading skips hidden files, above all the macOS `._<name>` companions written on exFAT, FAT and
+  network drives, which were paired as a section's graph and loaded as zero microtubules.
 
 ## [1.5.0] — 2026-06-09
 

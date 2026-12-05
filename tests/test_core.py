@@ -46,9 +46,9 @@ def _make_stack(n_sections=4, m=10, seed=0):
         loc_k = apply_pose(invert_pose(gt[k]), glob)  # section k local (bottom face)
         loc_k1 = apply_pose(invert_pose(gt[k + 1]), glob)  # section k+1 local (top)
         for xy in loc_k:
-            add_vertical(k, xy, 5.0, 10.0)  # high-z half
+            add_vertical(k, xy, 1500.0, 3000.0)  # high-z half
         for xy in loc_k1:
-            add_vertical(k + 1, xy, 0.0, 5.0)  # low-z half
+            add_vertical(k + 1, xy, 0.0, 1500.0)  # low-z half
 
     return gt, [np.array(r, dtype=float) for r in rows]
 
@@ -85,9 +85,9 @@ def _rotated_two_section(angle_deg=90.0, m=16, seed=0):
 
     rows0, rows1 = [], []
     for i, (g, r) in enumerate(zip(glob, rot)):
-        for z in np.linspace(5.0, 10.0, 6):  # sec0 top face (high-z)
+        for z in np.linspace(1500.0, 3000.0, 6):  # sec0 top face (high-z)
             rows0.append([i, g[0], g[1], z])
-        for z in np.linspace(0.0, 5.0, 6):  # sec1 bottom face (low-z)
+        for z in np.linspace(0.0, 1500.0, 6):  # sec1 bottom face (low-z)
             rows1.append([i, r[0], r[1], z])
     return [np.array(rows0, float), np.array(rows1, float)]
 

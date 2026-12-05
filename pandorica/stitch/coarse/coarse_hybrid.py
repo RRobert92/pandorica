@@ -35,7 +35,8 @@ from pandorica.stitch.coarse.coarse_fusion import (
     _wrap,
 )
 from pandorica.stitch.coarse.ap_polarity import ap_rotation_hint
-from pandorica.stitch.pipeline.core import _face, _endpoint_rho
+from pandorica.stitch.matching.mt_endpoints import FACE_ZONE_A, face_endpoints
+from pandorica.stitch.pipeline.core import _endpoint_rho
 
 
 @dataclass
@@ -66,7 +67,7 @@ def _continuity_resolve(records: List[ResolvedRotation], tol: float) -> None:
 def hybrid_coarse(
     coords_list,
     section_images: Optional[Sequence[np.ndarray]] = None,
-    z_band_fraction: float = 0.15,
+    face_zone_A: float = FACE_ZONE_A,
     continuity_tol: float = 30.0,
     search_kwargs: Optional[dict] = None,
     ap_kwargs: Optional[dict] = None,
@@ -96,8 +97,8 @@ def hybrid_coarse(
     ap_angles: List[Optional[float]] = []
 
     for k in range(n - 1):
-        ref = _face(coords_list[k], "top", z_band_fraction)
-        mov = _face(coords_list[k + 1], "bottom", z_band_fraction)
+        ref = face_endpoints(coords_list[k], "top", face_zone_A)
+        mov = face_endpoints(coords_list[k + 1], "bottom", face_zone_A)
         rho = _endpoint_rho(ref) if len(ref) >= 2 else 1.0
         est = global_rotation_search(ref, mov, rho, **sk)
         estimates.append(est)

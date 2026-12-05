@@ -1207,6 +1207,12 @@ def sort_tomogram_files(path: str) -> Tuple[List[str], List[Optional[str]]]:
     coordinates: List[str] = []
 
     for fname in listdir(path):
+        # Skip hidden files, above all macOS AppleDouble companions ("._<name>")
+        # written next to every file on exFAT / FAT / network drives. Their name
+        # contains the real file's stem, so they would otherwise be paired as a
+        # section's graph and load as zero microtubules.
+        if fname.startswith("."):
+            continue
         fpath = join(path, fname)
         if not isfile(fpath):
             continue

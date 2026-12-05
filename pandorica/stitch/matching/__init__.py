@@ -4,4 +4,4 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # See LICENSE for details.
 
-"""Endpoint matching: enhanced Hungarian matcher + low-level MT-endpoint geometry helpers."""
+"""Microtubule ends at a section face, the search matcher, and the join decision."""

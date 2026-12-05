@@ -10,8 +10,7 @@ Geometry helpers for the serial-section stitching pipeline.
 The pipeline works on ``[id, x, y, z]`` graphs and 2-D in-plane poses
 ``{Angle, Tx, Ty, Scale}`` (physical units). This module:
 
-* extracts the boundary-face endpoints used as cross-gap landmarks (top face =
-  high-Z, bottom face = low-Z — the ``core`` registration convention),
+* lists boundary-face endpoint positions,
 * projects the boundary slices of a volume to a 2-D face image,
 * builds a centroid-anchored pose for the manual GT recorder, and
 * converts a physical-unit pose to the pixel-unit pose the volume applier needs.
@@ -24,21 +23,7 @@ from typing import Dict, List
 
 import numpy as np
 
-from pandorica.stitch.transform.scale import boundary_landmarks
 from pandorica.stitch.transform.solver import Pose, pose_from_matrix
-
-# Intuitive Z-up face → extract_boundary_endpoints' (backwards) labels, mirroring
-# core._FACE_LABEL: "top" = high-Z face, "bottom" = low-Z face.
-_FACE_LABEL = {"top": "bottom", "bottom": "top"}
-
-
-def face_endpoints(
-    coords: np.ndarray, face: str, z_band_fraction: float = 0.15
-) -> List[Dict]:
-    """Boundary endpoints of the intuitive ``face`` ('top' = high-Z, 'bottom' = low-Z)."""
-    if len(coords) == 0:
-        return []
-    return boundary_landmarks(coords, _FACE_LABEL[face], z_band_fraction)
 
 
 def endpoints_xy(endpoints: List[Dict]) -> np.ndarray:

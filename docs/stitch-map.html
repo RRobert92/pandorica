@@ -259,9 +259,9 @@ footer { color: var(--muted); font-size: 0.88rem; display: grid; gap: 6px; }
     <h1>Pandorica stitch map</h1>
     <p class="lede">The stitcher joins a stack of serial-section electron tomograms into one volume and one microtubule network. The images of each cut set every section's pose: rotation, shift and the knife's x/y stretch. The microtubule ends that cross each cut then bend the rest into place, with a warp that may neither fold nor swirl. Joints it cannot vouch for are flagged.</p>
     <ul class="chips" aria-label="Design rules">
-      <li>microtubule lengths in ρ (end spacing)</li><li>warps checked: det J ≥ 0.05, |curl| ≤ 0.3</li><li>no landmarks by hand</li><li>CPU, CUDA or Apple MPS</li><li>Amira files in, Amira files out</li>
+      <li>search gates in ρ (end spacing); microtubule geometry in Å</li><li>ends may stay unjoined</li><li>warps checked: det J ≥ 0.05, |curl| ≤ 0.3</li><li>no landmarks by hand</li><li>CPU, CUDA or Apple MPS</li><li>Amira files in, Amira files out</li>
     </ul>
-    <p class="small muted">Snapshot of 2026-10-15: the stitcher as it is in the code (commit <code>bc7b222</code>, pandorica 1.5.0; the stitcher code last changed in <code>b143e42</code> on 2026-06-19). Settings come from <code>run_stitch</code> (<code>pandorica/stitch/cli.py</code>) and the functions it calls; results come from <a href="../HISTORY.md"><code>HISTORY.md</code></a>, the code's own notes and the stitcher review of 2026-09-23 and 24. Plain-language tour: <a href="../pandorica/stitch/HOW_IT_WORKS.md"><code>HOW_IT_WORKS.md</code></a>; reference: <a href="../pandorica/stitch/README.md"><code>pandorica/stitch/README.md</code></a>.</p>
+    <p class="small muted">Snapshot of 2026-12-05: the stitcher as it is in pandorica 1.6.0. Settings come from <code>run_stitch</code> (<code>pandorica/stitch/cli.py</code>) and the functions it calls; results come from <a href="../CHANGELOG.md"><code>CHANGELOG.md</code></a>, the code's own notes, the stitcher review of 2026-09-23 and 24, and the comparison with a curated ground truth (<a href="../docs/experiments/EXP-003-join-decision-vs-curated-amira.md">EXP-003</a>). Plain-language tour: <a href="../pandorica/stitch/HOW_IT_WORKS.md"><code>HOW_IT_WORKS.md</code></a>; reference: <a href="../pandorica/stitch/README.md"><code>pandorica/stitch/README.md</code></a>.</p>
     <nav class="toc panel" aria-label="Contents">
       <ol>
         <li><a href="#pipeline">The pipeline</a></li>
@@ -360,9 +360,9 @@ footer { color: var(--muted); font-size: 0.88rem; display: grid; gap: 6px; }
 
   <rect class="b-io" x="196" y="292" width="140" height="110" rx="6"/>
   <text class="d-title" x="266" y="318" text-anchor="middle">Boundary ends</text>
-  <text class="d-sub" x="266" y="342" text-anchor="middle">MT ends in the outer</text>
-  <text class="d-sub" x="266" y="358" text-anchor="middle">15% of Z, with a</text>
-  <text class="d-sub" x="266" y="374" text-anchor="middle">direction each</text>
+  <text class="d-sub" x="266" y="342" text-anchor="middle">path tips within</text>
+  <text class="d-sub" x="266" y="358" text-anchor="middle">100 nm of the face,</text>
+  <text class="d-sub" x="266" y="374" text-anchor="middle">direction along path</text>
   <text class="d-sub" x="266" y="390" text-anchor="middle">ρ: median spacing</text>
   <line class="a" x1="336" y1="347" x2="408" y2="347" marker-end="url(#ah)"/>
 
@@ -370,13 +370,13 @@ footer { color: var(--muted); font-size: 0.88rem; display: grid; gap: 6px; }
   <text class="d-title-s" x="448" y="351" text-anchor="middle">apply pose</text>
   <line class="a" x1="488" y1="347" x2="560" y2="347" marker-end="url(#ah)"/>
 
-  <a class="blk" href="#inside-match" aria-label="Match ends: see inside">
+  <a class="blk" href="#inside-match" aria-label="Search, then decide the joins: see inside">
   <rect class="b-co" x="560" y="292" width="140" height="110" rx="6"/>
-  <text class="d-title" x="630" y="318" text-anchor="middle">Match ends</text>
-  <text class="d-sub" x="630" y="342" text-anchor="middle">Hungarian + gates</text>
-  <text class="d-sub" x="630" y="358" text-anchor="middle">in ρ units</text>
-  <text class="d-sub" x="630" y="374" text-anchor="middle">bootstrap: up to</text>
-  <text class="d-sub" x="630" y="390" text-anchor="middle">6 passes</text>
+  <text class="d-title" x="630" y="318" text-anchor="middle">Search, decide</text>
+  <text class="d-sub" x="630" y="342" text-anchor="middle">1 · search: Hungarian,</text>
+  <text class="d-sub" x="630" y="358" text-anchor="middle">bootstrap ≤ 6 passes</text>
+  <text class="d-sub" x="630" y="374" text-anchor="middle">2 · decide: same MT</text>
+  <text class="d-sub" x="630" y="390" text-anchor="middle">or unrelated end?</text>
   </a>
   <line class="a" x1="700" y1="347" x2="742" y2="347" marker-end="url(#ah)"/>
 
@@ -396,7 +396,7 @@ footer { color: var(--muted); font-size: 0.88rem; display: grid; gap: 6px; }
   <text class="d-sub" x="994" y="342" text-anchor="middle">accepted or flagged,</text>
   <text class="d-sub" x="994" y="358" text-anchor="middle">with reasons;</text>
   <text class="d-sub" x="994" y="374" text-anchor="middle">chainable: judged</text>
-  <text class="d-sub" x="994" y="390" text-anchor="middle">on matches alone</text>
+  <text class="d-sub" x="994" y="390" text-anchor="middle">on the joins alone</text>
   </a>
   <line class="a" x1="1064" y1="347" x2="1106" y2="347" marker-end="url(#ah)"/>
 
@@ -480,7 +480,7 @@ footer { color: var(--muted); font-size: 0.88rem; display: grid; gap: 6px; }
           <li><span class="sw opt"></span><span>Optional output (<code>--save-inspect</code>)</span></li>
           <li><svg viewBox="0 0 16 16" aria-hidden="true"><g class="badge"><circle cx="8" cy="8" r="7"/><text x="8" y="11.5" text-anchor="middle">1</text></g></svg>Order in which the steps run</li>
         </ul>
-        <figcaption>How one stack moves through the stitcher by default. The image lane sets each section's whole pose; the same pose moves the microtubule ends, which then only shape a fine warp on top of it. After the first pass over all interfaces, the green box at the bottom revisits two kinds of interface: those whose microtubules match under 30% get a rotation from the microtubules instead, and those whose image stretch the microtubules reject lose it; only these are matched and warped again. The image fill then aligns the regions without microtubules, and the export applies poses and warps to both the volume and the graph. Click a coloured block, or the export, to see inside it.</figcaption>
+        <figcaption>How one stack moves through the stitcher by default. The image lane sets each section's whole pose; the same pose moves the microtubule ends, which then only shape a fine warp on top of it and decide which ends join. After the first pass over all interfaces, the green box at the bottom revisits two kinds of interface: those whose microtubules match under 30% get a rotation from the microtubules instead, and those whose image stretch the microtubules reject lose it; only these are matched and warped again. The image fill then aligns the regions without microtubules, and the export applies poses and warps to both the volume and the graph. Click a coloured block, or the export, to see inside it.</figcaption>
       </figure>
     </div>
 
@@ -488,11 +488,11 @@ footer { color: var(--muted); font-size: 0.88rem; display: grid; gap: 6px; }
       <h3>How data moves through it</h3>
       <ol class="steps">
         <li><b>Load.</b> The folder holds one image (<code>&lt;name&gt;_secNN.am</code>) and one graph (<code>&lt;name&gt;_secNN_spatialGraph.am</code>) per section, paired by name. The graphs load at once; each volume is read when a step needs it and dropped after. When every section has both, the path drawn above runs; <a href="#modes">section 4</a> covers the other cases.</li>
-        <li><b>Read the faces.</b> For the image: the maximum over the 10 outermost slices of each face, read at half resolution in all three axes (5 slices). For the microtubules: every microtubule whose end lies in the outer 15% of the section's Z range, with a direction from its last 20% of points (at least 3). ρ is the median nearest-neighbour distance between the ends on section k's top face; the microtubule thresholds are multiples of it.</li>
+        <li><b>Read the faces.</b> For the image: the maximum over the 10 outermost slices of each face, read at half resolution in all three axes (5 slices). For the microtubules: each microtubule's tip at the face, the end of its traced path nearer the face, kept when it lies within 100 nm of the face; its direction is the chord over 15–115 nm of path behind the tip. ρ is the median nearest-neighbour distance between the ends on section k's top face; the microtubule thresholds are multiples of it.</li>
         <li><b>Image coarse pose.</b> For each interface, the rotation that most image cells agree on, the shift, and, when it exceeds 2%, an x/y stretch. The relative poses compose into one absolute pose per section, with section 0 fixed. Interfaces the image cannot settle are marked for review in the log.</li>
-        <li><b>Match the ends.</b> The same relative pose moves section k+1's bottom ends onto section k's top ends; the matcher pairs them one to one, and a bootstrap recovers pairs that one pass misses.</li>
-        <li><b>Guarded warp.</b> A thin-plate spline through the pairs bends section k+1's face onto section k's. It is kept only if it neither folds nor swirls; otherwise it is smoothed more, and in the end rejected.</li>
-        <li><b>QC certificate.</b> Each interface is accepted or flagged with its reasons, and marked chainable when its matches alone are good enough to link the microtubules.</li>
+        <li><b>Search, then decide.</b> The same relative pose moves section k+1's bottom ends onto section k's top ends. Stage 1 searches the warp: the matcher pairs as many ends as its gates allow, and a bootstrap of warp and re-match recovers pairs that one pass misses. Stage 2 decides the joins in the frame stage 1 found: a model fitted on this interface asks of each candidate pair whether it is more likely one microtubule or an unrelated end nearby, and keeps one partner per end only when it is; then it warps on those joins and decides once more.</li>
+        <li><b>Guarded warp.</b> A thin-plate spline through the joins bends section k+1's face onto section k's. It is kept only if it neither folds nor swirls; otherwise it is smoothed more, and in the end rejected.</li>
+        <li><b>QC certificate.</b> Each interface is accepted or flagged with its reasons, and marked chainable when its decided joins alone are good enough to link the microtubules.</li>
         <li><b>Rescue and scale gate.</b> Where the first-pass match is under 30%, the microtubules re-estimate the rotation (adopted only if their match reaches 30% and beats the image's). Where the image committed a stretch, it is dropped if rotation alone matches the microtubules at least 10 points better. Only these interfaces are matched and warped again.</li>
         <li><b>Image fill.</b> Where there are no microtubules, often in the corners, image patches give a second guarded warp per interface, held at zero on the microtubule ends.</li>
         <li><b>Export.</b> Every section is resampled into one canvas with its pose. Each interface's warp (the MT warp plus the fill warp) is split in half between its two faces and blended linearly through Z. The graph gets the same pose and warp; microtubules are joined across chainable interfaces into single filaments and split where the two sides' overall directions differ by more than 45°.</li>
@@ -524,7 +524,7 @@ footer { color: var(--muted); font-size: 0.88rem; display: grid; gap: 6px; }
     <div class="head">
       <span class="eyebrow">2 · Rationale</span>
       <h2 id="why-title">Why we think it works</h2>
-      <p class="muted">Each design choice, the reason behind it, and how well it is supported today. <span class="status ok">Measured</span>: shown on a real stack. <span class="status ok">Tested</span>: shown by a synthetic test. <span class="status hint">Hint</span>: signs it helps, but not isolated or without ground truth. <span class="status open">Open</span>: no evidence yet, or evidence against. Every test is synthetic except three smoke tests on FemalePN, which check that the pipeline runs, not that it is right. No full run has yet been compared with ground truth.</p>
+      <p class="muted">Each design choice, the reason behind it, and how well it is supported today. <span class="status ok">Measured</span>: shown on a real stack. <span class="status ok">Tested</span>: shown by a synthetic test. <span class="status hint">Hint</span>: signs it helps, but not isolated or without ground truth. <span class="status open">Open</span>: no evidence yet, or evidence against. The tests are synthetic except three smoke tests on FemalePN, which check that the pipeline runs, not that it is right. One real stack has a curated ground truth: a five-section Amira stitch, checked by an expert (EXP-003).</p>
     </div>
     <div class="panel why">
       <article class="why-row">
@@ -534,7 +534,7 @@ footer { color: var(--muted); font-size: 0.88rem; display: grid; gap: 6px; }
         </div>
         <div>
           <span class="status hint">Hint</span>
-          <p class="ev">Synthetic: a planted 1.12 × 0.90 stretch is recovered within 0.04, a pure rotation gives no spurious stretch (under 2%), and a spatially varying residual goes to the warp, not the pose (<code>tests/test_image_pose_affine.py</code>, <code>tests/test_warps_to_coarse.py</code>). The code notes 0.07% spurious stretch over a real 10-section chain (<code>image_pose.py</code>). On a real chiral stack, scaling the windows with the face raised the microtubule match from about 26–43% to 60–68% (<code>HISTORY.md</code>). The image stretch can also overfit, which is why the scale gate exists (row below). Not yet compared with known poses.</p>
+          <p class="ev">Synthetic: a planted 1.12 × 0.90 stretch is recovered within 0.04, a pure rotation gives no spurious stretch (under 2%), and a spatially varying residual goes to the warp, not the pose (<code>tests/test_image_pose_affine.py</code>, <code>tests/test_warps_to_coarse.py</code>). The code notes 0.07% spurious stretch over a real 10-section chain (<code>image_pose.py</code>). On a real chiral stack, scaling the windows with the face raised the microtubule match from about 26–43% to 60–68% (<code>CHANGELOG.md</code>). The image stretch can also overfit, which is why the scale gate exists (row below). Not yet compared with known poses.</p>
         </div>
       </article>
       <article class="why-row">
@@ -544,17 +544,17 @@ footer { color: var(--muted); font-size: 0.88rem; display: grid; gap: 6px; }
         </div>
         <div>
           <span class="status hint">Hint</span>
-          <p class="ev">Synthetic: the true branch wins on support, and RANSAC recovers an 18° rotation through 9 gross outliers in 24 pairs (<code>tests/test_napari_stitch.py</code>). The contour cross-check reads the angle within 5–13° of the microtubule answer on all four FemalePN interfaces, where an older image search was off by 120–170° (<code>contour_rotation.py</code>, <code>README.md</code>). Against the claim: on a near-circular section with no nuclear contour the image coarse can still give a grossly wrong rotation, for example −140° (<code>HISTORY.md</code>); the microtubule rescue exists for that case. No real-data accuracy for the sweep itself.</p>
+          <p class="ev">Synthetic: the true branch wins on support, and RANSAC recovers an 18° rotation through 9 gross outliers in 24 pairs (<code>tests/test_napari_stitch.py</code>). The contour cross-check reads the angle within 5–13° of the microtubule answer on all four FemalePN interfaces, where an older image search was off by 120–170° (<code>contour_rotation.py</code>, <code>README.md</code>). Against the claim: on a near-circular section with no nuclear contour the image coarse can still give a grossly wrong rotation, for example −140° (<code>CHANGELOG.md</code>); the microtubule rescue exists for that case. No real-data accuracy for the sweep itself.</p>
         </div>
       </article>
       <article class="why-row">
         <div>
           <h3>The microtubules bend only what is left</h3>
-          <p>The ends are matched in the frame the image pose already set, and no pose is fitted from them. A single match pass drops true partners that the uneven shrink left 2 to 3 ρ apart, because the gates expect them within about 1 ρ. The bootstrap fits a guarded warp on the pairs it has, moves the ends by it and matches again with the same gates, so true partners come within reach while a false neighbour is not pulled along coherently.</p>
+          <p>The ends are matched in the frame the image pose already set, and no pose is fitted from them. This is stage 1, the search for the warp. A single match pass drops true partners that the uneven shrink left 2 to 3 ρ apart, because the gates expect them within about 1 ρ. The bootstrap fits a guarded warp on the pairs it has, moves the ends by it and matches again with the same gates, so true partners come within reach while a false neighbour is not pulled along coherently.</p>
         </div>
         <div>
           <span class="status ok">Measured</span>
-          <p class="ev">On a dense stack the bootstrap lifted the two weak interfaces from 35% to 49% and from 42% to 63% matched, while every healthy interface held or improved (<code>HISTORY.md</code>). The September review found that it mostly keeps the first pass's pairs: 92–97% survive to the second pass on 3 Monopoles interfaces (<a href="#stands">section 5</a>).</p>
+          <p class="ev">On a dense stack the bootstrap lifted the two weak interfaces from 35% to 49% and from 42% to 63% matched, while every healthy interface held or improved (<code>CHANGELOG.md</code>). The September review found that it mostly keeps the first pass's pairs: 92–97% survive to the second pass on 3 Monopoles interfaces (<a href="#stands">section 5</a>).</p>
         </div>
       </article>
       <article class="why-row">
@@ -564,7 +564,17 @@ footer { color: var(--muted); font-size: 0.88rem; display: grid; gap: 6px; }
         </div>
         <div>
           <span class="status ok">Tested</span>
-          <p class="ev">Synthetic tests of each step: outlier rejection, deduplication, the direction cost, the fold-back gate and the distance gate (<code>tests/test_matcher.py</code>). On real data only match fractions exist, without ground truth. The review found that the assignment first maximises the number of pairs, which reroutes about 5% of them (<a href="#stands">section 5</a>).</p>
+          <p class="ev">Synthetic tests of each step: outlier rejection, deduplication, the direction cost, the fold-back gate and the distance gate (<code>tests/test_matcher.py</code>). The review found that this assignment first maximises the number of pairs, which reroutes about 5% of them (<a href="#stands">section 5</a>). That suits the warp search, which wants many pins; since 1.6.0 the joins come from the decision below instead.</p>
+        </div>
+      </article>
+      <article class="why-row">
+        <div>
+          <h3>Joins are decided, not forced</h3>
+          <p>Many tips near a cut are real ends: microtubules that stop there. A one-to-one pairing that maximises the number of pairs gives each of them a wrong partner. So, in the frame the warp search found, every candidate pair (within 250 nm in-plane and 60° in 3D) is scored by a two-way model fitted on that interface: one microtubule, whose tips sit close, more loosely along the fibre than across it, with their neighbours' shared shift taken out, pointing the same way, and near the face; or an unrelated end, as likely as the local crowding makes it. A pair is joined only when "one microtubule" wins, one partner per end.</p>
+        </div>
+        <div>
+          <span class="status ok">Measured</span>
+          <p class="ev">On the curated five-section stack (1,226 joins after expert review), the image-coarse path finds 95.8% of the curated joins with precision 0.900 (0.987 leaving out 115 joins to pieces the curator deleted); F1 0.928, against 0.787 for 1.5.0, and 6 wrong-partner joins instead of 82. The graph-only path goes from F1 0.574 to 0.936. Learned along/across slack: 1.2–2.7. One curated stack so far (EXP-003).</p>
         </div>
       </article>
       <article class="why-row">
@@ -584,7 +594,7 @@ footer { color: var(--muted); font-size: 0.88rem; display: grid; gap: 6px; }
         </div>
         <div>
           <span class="status ok">Measured</span>
-          <p class="ev">On a dense stack (the code names Monopoles sec01→sec02) the rescue raised the worst interface from 37% to 83% matched; its warp went from rejected to accepted and about 72% of the boundary gap closed. The scale gate corrected one outlier interface from 49% to 76% matched, its corner stretch from about 5,200 Å to 0, and left the interfaces whose stretch helps untouched (<code>HISTORY.md</code>). Six synthetic tests cover both directions (<code>tests/test_warps_to_coarse.py</code>).</p>
+          <p class="ev">On a dense stack (the code names Monopoles sec01→sec02) the rescue raised the worst interface from 37% to 83% matched; its warp went from rejected to accepted and about 72% of the boundary gap closed. The scale gate corrected one outlier interface from 49% to 76% matched, its corner stretch from about 5,200 Å to 0, and left the interfaces whose stretch helps untouched (<code>CHANGELOG.md</code>). Six synthetic tests cover both directions (<code>tests/test_warps_to_coarse.py</code>).</p>
         </div>
       </article>
       <article class="why-row">
@@ -594,7 +604,7 @@ footer { color: var(--muted); font-size: 0.88rem; display: grid; gap: 6px; }
         </div>
         <div>
           <span class="status ok">Measured</span>
-          <p class="ev">On a dense stack the worst interface went from 0 to 759 connected filaments (70 of 829 chained pairs cut by the joint check), with every healthy interface unchanged byte for byte (<code>HISTORY.md</code>); three tests in <code>tests/test_qc.py</code>. Whether the 759 links are right has not been checked.</p>
+          <p class="ev">On a dense stack the worst interface went from 0 to 759 connected filaments (70 of 829 chained pairs cut by the joint check), with every healthy interface unchanged byte for byte (<code>CHANGELOG.md</code>); three tests in <code>tests/test_qc.py</code>. Whether the 759 links are right has not been checked.</p>
         </div>
       </article>
       <article class="why-row">
@@ -604,7 +614,7 @@ footer { color: var(--muted); font-size: 0.88rem; display: grid; gap: 6px; }
         </div>
         <div>
           <span class="status hint">Hint</span>
-          <p class="ev">On a real chiral stack, raising the fill's search radius from 16 to 64 px took it from about 0 to 4 of 4 interfaces filled (<code>HISTORY.md</code>): the fill runs, but its accuracy in the corners is not measured. Synthetic tests of the block match and the mask (<code>tests/test_napari_stitch.py</code>).</p>
+          <p class="ev">On a real chiral stack, raising the fill's search radius from 16 to 64 px took it from about 0 to 4 of 4 interfaces filled (<code>CHANGELOG.md</code>): the fill runs, but its accuracy in the corners is not measured. Synthetic tests of the block match and the mask (<code>tests/test_napari_stitch.py</code>).</p>
         </div>
       </article>
       <article class="why-row">
@@ -614,17 +624,17 @@ footer { color: var(--muted); font-size: 0.88rem; display: grid; gap: 6px; }
         </div>
         <div>
           <span class="status hint">Hint</span>
-          <p class="ev">The tangent term lowered one interface's mean tangent break from 10.6° to 4.4° and never newly rejected a warp; the jog cut fires about 15 times across a 10-section dense stack (<code>HISTORY.md</code>). Nobody has checked that the cut pairs were wrong. Synthetic tests in <code>tests/test_warp.py</code> and <code>tests/test_warps_to_coarse.py</code>.</p>
+          <p class="ev">The tangent term lowered one interface's mean tangent break from 10.6° to 4.4° and never newly rejected a warp; the jog cut fires about 15 times across a 10-section dense stack (<code>CHANGELOG.md</code>). Nobody has checked that the cut pairs were wrong. Synthetic tests in <code>tests/test_warp.py</code> and <code>tests/test_warps_to_coarse.py</code>.</p>
         </div>
       </article>
       <article class="why-row">
         <div>
           <h3>Lengths in ρ travel across voxel sizes</h3>
-          <p>The microtubule gates are multiples of ρ, the median spacing of the boundary ends, so the same settings should serve any pixel size and density. The warp is fitted in ρ units too, which is what makes its smoothing ladder meaningful.</p>
+          <p>The search gates are multiples of ρ, the median spacing of the boundary ends, so the same settings should serve any pixel size and density. The warp is fitted in ρ units too, which is what makes its smoothing ladder meaningful. Lengths that describe a microtubule itself (the 100 nm boundary zone, the direction window, the join model's 250 nm candidate radius) are physical, so they are fixed in Å.</p>
         </div>
         <div>
           <span class="status open">Open</span>
-          <p class="ev">Not every threshold is in ρ: the matcher's distance gate is clamped to 500–2,500 Å, and the image steps use pixels. No test varies the voxel size, and only FemalePN has a recorded pixel size (25.72 Å).</p>
+          <p class="ev">Not every threshold is in ρ: the search matcher's distance gate is clamped to 500–2,500 Å, the microtubule geometry is in Å by design, and the image steps use pixels. No test varies the voxel size, and only FemalePN has a recorded pixel size (25.72 Å).</p>
         </div>
       </article>
       <article class="why-row">
@@ -644,7 +654,7 @@ footer { color: var(--muted); font-size: 0.88rem; display: grid; gap: 6px; }
         </div>
         <div>
           <span class="status ok">Tested</span>
-          <p class="ev">On a synthetic 512 × 512 canvas the 8 px grid stays within a median of 0.05 px and a maximum of 0.5 px of the full evaluation (<code>tests/test_displacement_grid_coarse.py</code>). The speed-up (about 21 times) and the memory peak (about 3.5 GB instead of 11 GB) are stated in <code>HISTORY.md</code> and <code>README.md</code> without a recorded measurement.</p>
+          <p class="ev">On a synthetic 512 × 512 canvas the 8 px grid stays within a median of 0.05 px and a maximum of 0.5 px of the full evaluation (<code>tests/test_displacement_grid_coarse.py</code>). The speed-up (about 21 times) and the memory peak (about 3.5 GB instead of 11 GB) are stated in <code>CHANGELOG.md</code> and <code>README.md</code> without a recorded measurement.</p>
         </div>
       </article>
     </div>
@@ -675,7 +685,7 @@ footer { color: var(--muted); font-size: 0.88rem; display: grid; gap: 6px; }
           <p><b>Image faces.</b> The maximum over the boundary slab, for the pose and the fill. The contour cross-check uses the mean over the same slab instead, which keeps the smooth nuclear envelope that a maximum breaks into speckle.</p>
         </div>
         <div>
-          <p><b>Ends and ρ.</b> Per microtubule, the end inside the outer 15% of the Z range and a unit direction from its last 20% of points (at least 3). ρ is the median nearest-neighbour distance between the ends on section k's top face, typically thousands of Å, not the spacing along a traced line (about 100 Å), which would shrink every gate about 20 times.</p>
+          <p><b>Ends and ρ.</b> Per microtubule, the tip is the end of its traced path nearer the face, found along the path: sorting the points by Z would pick an interior point of a wavy microtubule. It counts within 100 nm of the face and records that distance. Its unit direction is the chord over 15–115 nm of path behind the tip, skipping the last 15 nm that tracing often bends. ρ is the median nearest-neighbour distance between the ends on section k's top face, typically thousands of Å, not the spacing along a traced line (about 100 Å), which would shrink every gate about 20 times.</p>
         </div>
       </div>
     </div>
@@ -758,12 +768,12 @@ footer { color: var(--muted); font-size: 0.88rem; display: grid; gap: 6px; }
 
     <!-- Matching -->
     <div class="panel" id="inside-match">
-      <h3>Matching the ends</h3>
-      <p class="small muted">Code: <code>match_sections</code> in <code>matching/matcher.py</code>; <code>_bootstrap_correspondences</code> and <code>register_warps_to_coarse</code> in <code>pipeline/core.py</code>.</p>
+      <h3>Search the warp, then decide the joins</h3>
+      <p class="small muted">Code: <code>match_sections</code> and <code>decide_joins</code> in <code>matching/matcher.py</code>; <code>_find_joins</code> (both stages) and <code>_decide_in_frame</code> in <code>pipeline/core.py</code>.</p>
       <figure>
         <div class="diagram inner">
-<svg viewBox="0 0 1010 304" role="img" aria-label="Inside the matcher. One pass: deduplicate ends closer than 0.1 rho; gate pairs by distance up to 5 rho clamped to 500 to 2,500 angstrom, angle up to 30 degrees and no fold-back; cost 0.7 times distance over the gate plus 0.3 times one minus the absolute cosine of the angle; Hungarian assignment; uncross X-crossed pairs within 2 rho; smoothness gate; outlier rejection by rigid residual above 2 rho. The result is pairs and a match fraction. The bootstrap repeats: fit a guarded warp on the pairs, move the moving ends by it, match again, until the gain is below 0.01, the warp is unsafe, or 6 passes.">
-  <text class="sec" x="10" y="14">1 · ONE MATCH PASS · LENGTHS IN ρ</text>
+<svg viewBox="0 0 1010 516" role="img" aria-label="Inside the two stages. Stage 1, the search matcher. One pass: deduplicate ends closer than 0.1 rho; gate pairs by distance up to 5 rho clamped to 500 to 2,500 angstrom, angle up to 30 degrees and no fold-back; cost 0.7 times distance over the gate plus 0.3 times one minus the absolute cosine of the angle; Hungarian assignment; uncross X-crossed pairs within 2 rho; smoothness gate; outlier rejection by rigid residual above 2 rho. The result is pairs and a match fraction. The bootstrap repeats: fit a guarded warp on the pairs, move the moving ends by it, match again, until the gain is below 0.01, the warp is unsafe, or 6 passes. Stage 2, the join decision, in the best frame found: candidates within 2,500 angstrom in-plane and 60 degrees in 3D; a two-way model fitted on the interface, one microtubule against an unrelated end nearby; a maximum-weight assignment that keeps only pairs whose log likelihood ratio is positive, so ends may stay unpaired; then a guarded warp on the joins and the decision again. The joins feed the final warp, the QC and the chaining.">
+  <text class="sec" x="10" y="14">1 · STAGE 1, SEARCH: ONE MATCH PASS · LENGTHS IN ρ</text>
   <rect class="pill" x="10" y="28" width="170" height="24" rx="12"/>
   <text class="op-t" x="95" y="44" text-anchor="middle">ends on top of k</text>
   <rect class="pill" x="10" y="60" width="170" height="24" rx="12"/>
@@ -833,22 +843,60 @@ footer { color: var(--muted); font-size: 0.88rem; display: grid; gap: 6px; }
   <path class="a-s" d="M660,276 V292 H70 V266" marker-end="url(#ahs)"/>
   <text class="d-note" x="760" y="240">stops when the match fraction gains</text>
   <text class="d-note" x="760" y="254">under 0.01, the warp is unsafe, or after</text>
-  <text class="d-note" x="760" y="268">6 passes; keeps the best pairs seen</text>
+  <text class="d-note" x="760" y="268">6 passes; keeps the best frame seen</text>
+
+  <line class="sep" x1="10" y1="310" x2="1000" y2="310"/>
+
+  <text class="sec" x="10" y="330">3 · STAGE 2, DECIDE: WHICH ENDS ARE ONE MICROTUBULE · LENGTHS IN Å</text>
+  <rect class="pill" x="10" y="364" width="150" height="24" rx="12"/>
+  <text class="op-t" x="85" y="380" text-anchor="middle">ends, best frame</text>
+  <line class="a-s" x1="160" y1="376" x2="190" y2="376" marker-end="url(#ahs)"/>
+  <rect class="op-fx" x="190" y="346" width="180" height="60" rx="4"/>
+  <text class="op-t b" x="280" y="366" text-anchor="middle">candidates</text>
+  <text class="op-s" x="280" y="383" text-anchor="middle">in-plane ≤ 2,500 Å</text>
+  <text class="op-s" x="280" y="398" text-anchor="middle">3D angle ≤ 60°</text>
+  <line class="a-s" x1="370" y1="376" x2="400" y2="376" marker-end="url(#ahs)"/>
+  <rect class="op-co" x="400" y="346" width="240" height="60" rx="4"/>
+  <text class="op-t b" x="520" y="366" text-anchor="middle">two-way model, per interface</text>
+  <text class="op-s" x="520" y="383" text-anchor="middle">one microtubule, or</text>
+  <text class="op-s" x="520" y="398" text-anchor="middle">an unrelated end nearby?</text>
+  <line class="a-s" x1="640" y1="376" x2="670" y2="376" marker-end="url(#ahs)"/>
+  <rect class="op-co" x="670" y="346" width="200" height="60" rx="4"/>
+  <text class="op-t b" x="770" y="366" text-anchor="middle">assignment</text>
+  <text class="op-s" x="770" y="383" text-anchor="middle">max weight, log ratio &gt; 0</text>
+  <text class="op-s" x="770" y="398" text-anchor="middle">ends may stay unpaired</text>
+  <line class="a-s" x1="870" y1="376" x2="900" y2="376" marker-end="url(#ahs)"/>
+  <rect class="pill" x="900" y="364" width="100" height="24" rx="12"/>
+  <text class="op-t" x="950" y="380" text-anchor="middle">joins</text>
+
+  <path class="a-s" d="M950,388 V418 H280 V432" marker-end="url(#ahs)"/>
+  <rect class="op-pr" x="190" y="432" width="180" height="48" rx="4"/>
+  <text class="op-t b" x="280" y="452" text-anchor="middle">guarded warp</text>
+  <text class="op-s" x="280" y="469" text-anchor="middle">fitted on the joins</text>
+  <line class="a-s" x1="370" y1="456" x2="400" y2="456" marker-end="url(#ahs)"/>
+  <rect class="op-co" x="400" y="432" width="240" height="48" rx="4"/>
+  <text class="op-t b" x="520" y="452" text-anchor="middle">decide again</text>
+  <text class="op-s" x="520" y="469" text-anchor="middle">in the warped frame</text>
+  <line class="a-s" x1="640" y1="456" x2="670" y2="456" marker-end="url(#ahs)"/>
+  <rect class="pill" x="670" y="444" width="330" height="24" rx="12"/>
+  <text class="op-t" x="835" y="460" text-anchor="middle">joins → final warp, QC, chaining</text>
+  <text class="d-note" x="10" y="506">Stage 1's pairs find the frame and drive the rescue and the scale gate; everything after stage 2 uses the joins.</text>
 </svg>
         </div>
-        <figcaption><b>1 · One pass.</b> Every gate is in ρ except the distance gate's clamp in Å. The fold-back gate rejects a pair whose in-plane directions point opposite ways, when both are clearly tilted; near-vertical ends are exempt. The Hungarian assignment is one to one, and pairs that fail a gate get a cost so high that it first maximises the number of pairs, then minimises their cost. <b>2 · Bootstrap.</b> The warp and the QC are then computed once more from the best pairs in the original, un-warped frame, so the export carries one warp per interface and the shift spread is measured on the real residual.</figcaption>
+        <figcaption><b>1 · One pass.</b> Every gate is in ρ except the distance gate's clamp in Å. The fold-back gate rejects a pair whose in-plane directions point opposite ways, when both are clearly tilted; near-vertical ends are exempt. The Hungarian assignment is one to one, and pairs that fail a gate get a cost so high that it first maximises the number of pairs, then minimises their cost. <b>2 · Bootstrap.</b> Keeps the frame of its best pass for stage 2. <b>3 · Decide.</b> The model is fitted on each interface by soft expectation-maximisation (15 rounds). For one microtubule it weighs: the in-plane offset, a Student-t (ν = 4) whose spread grows with the tips' summed depth below the face and which allows more slack along the fibre's in-plane direction than across it (the ratio is learned, 1–4); that offset after removing the shift its neighbours share (a Gaussian neighbourhood 200 nm wide); the 3D angle between the directions; and a continuation prior per depth bin. For an unrelated end: the local density of candidates and the observed angle spread. The final warp and the QC are computed once more from the joins in the original, un-warped frame, so the export carries one warp per interface and the shift spread is measured on the real residual.</figcaption>
       </figure>
       <ul class="facts">
-        <li><b>Optional constellation term</b> (off by default, <code>constellation_weight=0</code>): blends into the cost how well each pair's local neighbourhood pattern agrees (a shape-context histogram of its 10 nearest ends within 6 ρ), to separate parallel neighbours in dense bundles. Suggested 0.3–0.5.</li>
-        <li><b>Confidence for the QC.</b> Match fraction (pairs over the smaller end count after deduplication) and shift spread (the length of the standard deviation of the pair shifts, in ρ). The rescue reads the match fraction of the first, un-bootstrapped pass.</li>
-        <li><b>Jog cut, for the graph only.</b> After the warp is fitted, near-vertical pairs (in-plane direction under 0.2 on either side) whose displacement differs from the median of their 8 nearest pairs by more than 2 ρ are dropped from the pairs used to chain microtubules. They still shaped the warp.</li>
+        <li><b>Optional constellation term</b> (off by default, <code>constellation_weight=0</code>, stage 1 only): blends into the search cost how well each pair's local neighbourhood pattern agrees (a shape-context histogram of its 10 nearest ends within 6 ρ), to separate parallel neighbours in dense bundles. Suggested 0.3–0.5.</li>
+        <li><b>Confidence for the QC.</b> Match fraction (joins over the smaller end count after deduplication) and shift spread (the length of the standard deviation of the join shifts, in ρ). The rescue reads the match fraction of stage 1's first, un-bootstrapped pass, before any warp could hide a wrong rotation.</li>
+        <li><b>Graph-only path.</b> Without volumes the poses are solved from stage 1's search matches as before; stage 2 then decides the joins in each interface's final frame.</li>
+        <li><b>Jog cut, for the graph only.</b> After the warp is fitted, near-vertical joins (in-plane direction under 0.2 on either side) whose displacement differs from the median of their 8 nearest pairs by more than 2 ρ are dropped from the pairs used to chain microtubules. They still shaped the warp.</li>
       </ul>
     </div>
 
     <!-- Warp -->
     <div class="panel" id="inside-warp">
       <h3>The guarded warp</h3>
-      <p class="small muted">Code: <code>fit_guarded_warp</code> in <code>transform/warp.py</code>; <code>FieldCertificate</code> in <code>transform/diagnostics.py</code>. The same function fits the bootstrap's warps, the final MT warp and the fill warp.</p>
+      <p class="small muted">Code: <code>fit_guarded_warp</code> in <code>transform/warp.py</code>; <code>FieldCertificate</code> in <code>transform/diagnostics.py</code>. The same function fits the bootstrap's warps, stage 2's warp, the final MT warp and the fill warp.</p>
       <figure>
         <div class="diagram inner">
 <svg viewBox="0 0 1010 392" role="img" aria-label="Inside the guarded warp. The pairs are divided by rho and centred, a thin-plate spline is fitted with smoothing s, plus optional tangent points, and the field is sampled on a 48 by 48 grid. If det J is at least 0.05 and the absolute curl at most 0.3 everywhere, the warp is accepted; otherwise the next smoothing in the ladder 0, 1, 5, 20, 100 is tried; if none passes, the warp is rejected and the joint keeps its coarse pose. Below, three sketches: a fold, where det J drops to zero or below; a swirl, where det J stays positive but the curl is too large; and a safe bend.">
@@ -1098,7 +1146,7 @@ pandorica stitch --input-dir path/to/sections --save-inspect --trim-to-mts --dev
         <li><code>--save-inspect</code> writes <code>stitch_inspect.npz</code> (match lines, warp field, |curl| and QC per interface), which the napari Warp / Match Inspector overlays without running the stitch again.</li>
         <li>ASCII Amira volumes parse about 200 times slower than binary ones, and the run reads each volume more than once; the run warns and suggests re-saving them as binary.</li>
       </ul>
-      <p class="small muted">Recorded times, both on 11-section stacks: running the 12 seeds of the Coherent Point Drift search in parallel cut it from 33.2 to 7.3 s per interface; on a Mac with MPS the warp phase took 332.0 s (from 463.6 s) once first-pass results were reused (<code>HISTORY.md</code>). No end-to-end time of a current default run is recorded.</p>
+      <p class="small muted">Recorded times, both on 11-section stacks: running the 12 seeds of the Coherent Point Drift search in parallel cut it from 33.2 to 7.3 s per interface; on a Mac with MPS the warp phase took 332.0 s (from 463.6 s) once first-pass results were reused (<code>CHANGELOG.md</code>). No end-to-end time of a current default run is recorded.</p>
     </div>
   </section>
 
@@ -1107,24 +1155,28 @@ pandorica stitch --input-dir path/to/sections --save-inspect --trim-to-mts --dev
     <div class="head">
       <span class="eyebrow">5 · Status</span>
       <h2 id="stands-title">Where it stands</h2>
-      <p class="muted">The review of 2026-09-23 and 24 measured the default path on three real stacks: Monopoles (10 interfaces), C. elegans FemalePN and C. elegans MaleMeiosis. Its scripts are in <code>scratch-workspace/stitch-review/</code> (local, not in git); their printed results exist only in that session's record, and the data were not on this machine to measure again. No stitcher code has changed since, so the findings still describe the code.</p>
+      <p class="muted">The review of 2026-09-23 and 24 measured the default path on three real stacks: Monopoles (10 interfaces), C. elegans FemalePN and C. elegans MaleMeiosis. Its scripts are in <code>scratch-workspace/stitch-review/</code> (local, not in git); their printed results exist only in that session's record. Version 1.6.0 (2026-12-05) changed how ends are found and joined and was scored against a curated ground truth; each row says whether it still holds.</p>
     </div>
     <div class="panel stand">
       <div class="stand-row">
         <span class="status ok">Built</span>
-        <p><b>The default path, end to end</b> (pandorica 1.5.0): image coarse pose, microtubule warp with the bootstrap, rescue and scale gate, image fill, Z-blended export on CPU, CUDA or MPS, with the merged, chained graph. 30 test files, all synthetic except three structure-only smoke tests on FemalePN.</p>
+        <p><b>The default path, end to end</b> (pandorica 1.6.0): image coarse pose, microtubule warp search with the bootstrap, join decision, rescue and scale gate, image fill, Z-blended export on CPU, CUDA or MPS, with the merged, chained graph. 31 test files, all synthetic except three structure-only smoke tests on FemalePN.</p>
+      </div>
+      <div class="stand-row">
+        <span class="status ok">Measured</span>
+        <p><b>Joins against a curated ground truth.</b> A five-section stitch made with the Amira Serial Section Aligner and curated by hand, with 43 disputed joins reviewed by an expert (1,226 joins). Image-coarse path: recall <span class="nums">0.958</span>, precision <span class="nums">0.900</span>, F1 <span class="nums">0.928</span> (1.5.0: 0.749, 0.829, 0.787); 6 wrong-partner joins (1.5.0: 82). Of the 130 joins outside the curation, 115 go to pieces the curator deleted and 9 have no evidence either way. Graph-only path: F1 <span class="nums">0.936</span> (1.5.0 matcher: 0.574). One reviewed pair (section 07 end 447 with section 08 end 321) is still disputed. FemalePN, MaleMeiosis and Monopoles stay accepted and chainable on every interface.</p>
       </div>
       <div class="stand-row">
         <span class="status ok">Ruled out</span>
-        <p><b>Tilted section surfaces and a missing slab between sections.</b> The fitted surface tilt is at most <span class="nums">0.06°</span> per section on Monopoles, <span class="nums">0.15°</span> on FemalePN and <span class="nums">0.12°</span> on MaleMeiosis, so the flat 15% band misses at most 1% of the ends. On 10 Monopoles interfaces the gap estimate has a median of <span class="nums">+21 Å</span> (from −4 to +31 Å): small, not exactly zero, and the stub slope explains 0–2% of the residual on the interfaces recorded. Extrapolating the ends across the gap would not help.</p>
+        <p><b>Tilted section surfaces and a missing slab between sections.</b> The fitted surface tilt is at most <span class="nums">0.06°</span> per section on Monopoles, <span class="nums">0.15°</span> on FemalePN and <span class="nums">0.12°</span> on MaleMeiosis, so a flat boundary zone missed at most 1% of the ends (measured with the earlier 15% band). On 10 Monopoles interfaces the gap estimate has a median of <span class="nums">+21 Å</span> (from −4 to +31 Å): small, not exactly zero, and the stub slope explains 0–2% of the residual on the interfaces recorded. Extrapolating the ends across the gap would not help.</p>
+      </div>
+      <div class="stand-row">
+        <span class="status ok">Addressed</span>
+        <p><b>The assignment counts pairs before quality.</b> Since 1.6.0 this applies to the warp search only; the joins come from the decision, which leaves an end unpaired unless joining it is more likely than not. The review's measurement: A pair that fails a gate gets a cost of 10 times the largest real cost plus 100 (<code>_assign</code> in <code>matching/matcher.py</code>), so one more pair always outweighs a better routing. With a price of 0.35 for leaving an end unmatched, <span class="nums">5.1%</span> of the pairs (479 of 9,405) would change on Monopoles; on 7 of 10 interfaces the pairs that change sit 0.97–1.48 ρ from their neighbours' consensus now, against 0.13–0.17 ρ with the price; on 2 interfaces the price is worse. One match pass at hand-recorded poses, and "consensus" is a proxy, not ground truth. Against the curated stack, the decision cut wrong-partner joins from 82 to 6.</p>
       </div>
       <div class="stand-row">
         <span class="status hint">Finding</span>
-        <p><b>The assignment counts pairs before quality.</b> A pair that fails a gate gets a cost of 10 times the largest real cost plus 100 (<code>_assign</code> in <code>matching/matcher.py</code>), so one more pair always outweighs a better routing. With a price of 0.35 for leaving an end unmatched, <span class="nums">5.1%</span> of the pairs (479 of 9,405) would change on Monopoles; on 7 of 10 interfaces the pairs that change sit 0.97–1.48 ρ from their neighbours' consensus now, against 0.13–0.17 ρ with the price; on 2 interfaces the price is worse. One match pass at hand-recorded poses, and "consensus" is a proxy, not ground truth. The review's best lead for improvement.</p>
-      </div>
-      <div class="stand-row">
-        <span class="status hint">Finding</span>
-        <p><b>The bootstrap keeps its first guesses, and the joint split has no near-vertical guard.</b> 92–97% of the first pass's pairs survive to the second on 3 Monopoles interfaces. <code>split_chains_at_joints</code> judges near-vertical microtubules by their XY direction, which is noise for them: on Monopoles 39% of near-vertical microtubules (106) have two halves more than 45° apart within one section, so real ones may be split. The jog cut is a separate check on matches and does not prevent this.</p>
+        <p><b>The bootstrap keeps its first guesses, and the joint split has no near-vertical guard.</b> 92–97% of the first pass's pairs survive to the second on 3 Monopoles interfaces. <code>split_chains_at_joints</code> judges near-vertical microtubules by their XY direction, which is noise for them: on Monopoles 39% of near-vertical microtubules (106) have two halves more than 45° apart within one section, so real ones may be split. The jog cut is a separate check on joins and does not prevent this. Both still hold in 1.6.0.</p>
       </div>
       <div class="stand-row">
         <span class="status hint">Finding</span>
@@ -1136,11 +1188,11 @@ pandorica stitch --input-dir path/to/sections --save-inspect --trim-to-mts --dev
       </div>
       <div class="stand-row">
         <span class="status open">Docs</span>
-        <p><b>Text to correct.</b> The README's ρ points to <code>transform/scale.py</code>, whose <code>rho</code> is a mean over all traced points and is not used by the pipeline (the pipeline uses the median end spacing). <code>HOW_IT_WORKS.md</code> says the sweep "never gets fooled by symmetry", while <code>HISTORY.md</code> records a grossly wrong image rotation on a near-circular section. The matcher's docstring gives the smoothness gates as 30° and 45°; the defaults are 45° and 60°. <code>eggshell_rotation.py</code> is imported nowhere.</p>
+        <p><b>Text to correct.</b> Fixed in 1.6.0: the README's ρ now points to <code>_endpoint_rho</code> in <code>pipeline/core.py</code>, and the matcher's docstring gives the smoothness defaults (45° and 60°). <code>HOW_IT_WORKS.md</code> no longer says the sweep "never gets fooled by symmetry" (the change log records a grossly wrong image rotation on a near-circular section). Still open: <code>eggshell_rotation.py</code> is imported nowhere.</p>
       </div>
       <div class="stand-row">
         <span class="status run">Next</span>
-        <p><b>Ground truth.</b> Curated Amira Serial Section Aligner stacks (manual and checked automatic matches, plus ends marked as unmatched) would score the matcher and the rescue independently of pandorica's own errors; the file format is decoded, and the work is paused until a curated stack is chosen. Then: a "no partner" price in the assignment, a near-vertical guard in the joint split, and the warp check on the summed field. From the README: tune A–P polarity on real data, resolve flagged interfaces beyond flagging, allocate only occupied canvas tiles, couple microtubules across several gaps, load input volumes in slabs, and validate on more datasets.</p>
+        <p><b>More ground truth, then the remaining findings.</b> More curated stacks, so the 1.6.0 numbers can be called general; a near-vertical guard in the joint split; the warp check on the summed field; reading from the image whether a tip is a real end (open or flared) or a cut end, as evidence for the join decision. From the README: tune A–P polarity on real data, resolve flagged interfaces beyond flagging, allocate only occupied canvas tiles, couple microtubules across several gaps, load input volumes in slabs, and validate on more datasets.</p>
       </div>
     </div>
   </section>
@@ -1150,7 +1202,7 @@ pandorica stitch --input-dir path/to/sections --save-inspect --trim-to-mts --dev
     <div class="head">
       <span class="eyebrow">6 · Reference</span>
       <h2 id="set-title">Default settings</h2>
-      <p class="muted">The values a plain <code>pandorica stitch</code> run uses. The first group are flags of <code>run_stitch</code>; the rest are function defaults and module constants (file in brackets, relative to <code>pandorica/stitch/</code>). Lengths in ρ unless marked.</p>
+      <p class="muted">The values a plain <code>pandorica stitch</code> run uses. The first group are flags of <code>run_stitch</code>; the rest are function defaults and module constants (file in brackets, relative to <code>pandorica/stitch/</code>). Lengths in ρ unless marked; the join decision's lengths are in Å.</p>
     </div>
     <div class="panel tablewrap">
       <table>
@@ -1162,7 +1214,7 @@ pandorica stitch --input-dir path/to/sections --save-inspect --trim-to-mts --dev
           <tr><td><code>warp_omega</code></td><td class="v">0.3</td><td>Curl bound Ω of the MT warp and the fill (the library default in <code>stitch_sections</code> is 1.0).</td></tr>
           <tr><td><code>warp_tangent_weight</code></td><td class="v">0.4</td><td>Pull of the tangent points; 0 turns them off (library default 0.0).</td></tr>
           <tr><td><code>cut_vertical_jog_rho</code></td><td class="v">2.0</td><td>Jog cut for near-vertical pairs; 0 turns it off.</td></tr>
-          <tr><td><code>constellation_weight</code> · <code>_k</code> · <code>_r_max_rho</code></td><td class="v">0.0 · 10 · 6.0</td><td>Neighbourhood-pattern term in the match cost: weight, neighbours, radius.</td></tr>
+          <tr><td><code>constellation_weight</code> · <code>_k</code> · <code>_r_max_rho</code></td><td class="v">0.0 · 10 · 6.0</td><td>Neighbourhood-pattern term in the search matcher's cost: weight, neighbours, radius. The join decision ignores it.</td></tr>
           <tr><td><code>zblend</code></td><td class="v">True</td><td>Split each warp between its two faces and blend through Z.</td></tr>
           <tr><td><code>cpd_coarse</code></td><td class="v">True</td><td>Coherent Point Drift rotation search (rescue; graphs-only path).</td></tr>
           <tr><td><code>downscale</code></td><td class="v">1</td><td>Export every n-th voxel in each axis.</td></tr>
@@ -1173,7 +1225,8 @@ pandorica stitch --input-dir path/to/sections --save-inspect --trim-to-mts --dev
           <tr><td><code>allow_scale</code> · <code>lambda_scale</code></td><td class="v">False · 1.0</td><td>Graphs-only path: per-section scale in the global solve, and its pull towards 1.</td></tr>
           <tr><td><code>save_inspect</code> · <code>dev</code></td><td class="v">False · False</td><td>Write <code>stitch_inspect.npz</code>; print every detail.</td></tr>
           <tr class="group"><th colspan="3">Faces and ends</th></tr>
-          <tr><td><code>z_band_fraction</code></td><td class="v">0.15</td><td>Share of a section's Z range in which an end counts as on the face (<code>pipeline/stitcher.py</code>).</td></tr>
+          <tr><td><code>face_zone_A</code></td><td class="v">1000 Å</td><td>Deepest a tip may lie below the face and still count as a boundary end (<code>matching/mt_endpoints.py</code>).</td></tr>
+          <tr><td><code>DIR_SKIP_A</code> · <code>DIR_LEN_A</code></td><td class="v">150 · 1000 Å</td><td>Direction window along the path: skip this much behind the tip, then take the chord over this length.</td></tr>
           <tr><td><code>n_slices</code> · <code>load_downscale</code></td><td class="v">10 · 2</td><td>Face slab and resolution step for the coarse pose (<code>image_pose.py</code>).</td></tr>
           <tr><td><code>n_slices</code> · <code>proj_downscale</code></td><td class="v">10 · 4</td><td>The same for the fill (<code>image_warp.py</code>).</td></tr>
           <tr class="group"><th colspan="3">Image coarse pose (image_pose.py)</th></tr>
@@ -1183,7 +1236,7 @@ pandorica stitch --input-dir path/to/sections --save-inspect --trim-to-mts --dev
           <tr><td><code>min_inlier_frac</code> · <code>_MIN_CELLS</code></td><td class="v">0.12 · 12</td><td>Fewer agreeing cells than this: shift set to 0, marked for review.</td></tr>
           <tr><td><code>_AFFINE_HALF</code> · <code>_ANISO_GATE</code></td><td class="v">20 px · 0.02</td><td>Window of the stretch fit; smallest stretch that is committed.</td></tr>
           <tr><td><code>_AFFINE_SV_BAND</code> · <code>_AFFINE_DET_BAND</code></td><td class="v">0.85–1.15 · 0.90–1.10</td><td>Clamp on each stretch and on the area change.</td></tr>
-          <tr class="group"><th colspan="3">Matching (matching/matcher.py, pipeline/core.py)</th></tr>
+          <tr class="group"><th colspan="3">Stage 1, search matcher (matching/matcher.py, pipeline/core.py)</th></tr>
           <tr><td><code>max_dist_rho</code> · <code>min_dist_A</code> · <code>max_dist_A</code></td><td class="v">5.0 · 500 · 2500</td><td>Distance gate in ρ, clamped in Å.</td></tr>
           <tr><td><code>max_angle_deg</code> · <code>w_dist</code></td><td class="v">30 · 0.7</td><td>Direction gate; weight of distance against direction in the cost.</td></tr>
           <tr><td><code>sign_min_xy</code> · <code>sign_min_cos</code></td><td class="v">0.2 · 0.0</td><td>Fold-back gate: applies when both in-plane directions exceed 0.2.</td></tr>
@@ -1191,12 +1244,20 @@ pandorica stitch --input-dir path/to/sections --save-inspect --trim-to-mts --dev
           <tr><td><code>uncross_neighbour_rho</code> · <code>uncross_dir_veto_margin</code></td><td class="v">2.0 · 0.2</td><td>Radius of the X-cross check; how much the tangents may prefer the crossing and still lose.</td></tr>
           <tr><td><code>smoothness_max_tangent_deg</code> · <code>_chord_tangent_deg</code> · <code>_chord_check_rho</code></td><td class="v">45 · 60 · 1.0</td><td>One-fibre check: tangent gap, chord gap, shortest chord checked.</td></tr>
           <tr><td>bootstrap passes · least gain</td><td class="v">6 · 0.01</td><td><code>_BOOTSTRAP_MAX_PASSES</code>, <code>_BOOTSTRAP_MIN_GAIN</code>.</td></tr>
+          <tr class="group"><th colspan="3">Stage 2, join decision (decide_joins in matching/matcher.py; lengths in Å)</th></tr>
+          <tr><td><code>search_radius_A</code> · <code>max_angle_deg</code></td><td class="v">2500 · 60°</td><td>Candidate pairs: in-plane offset and 3D angle between the directions.</td></tr>
+          <tr><td><code>neighbour_width_A</code> · <code>_NEIGHBOUR_SHRINK</code></td><td class="v">2000 · 2</td><td>Width of the Gaussian neighbourhood for the shared shift; pseudo-count pulling that shift towards zero.</td></tr>
+          <tr><td><code>_T_DOF</code> · <code>_EM_ITERATIONS</code></td><td class="v">4 · 15</td><td>Degrees of freedom of the Student-t offset; rounds of soft expectation-maximisation.</td></tr>
+          <tr><td><code>_ALONG_START</code> · <code>_ALONG_BOUNDS</code></td><td class="v">2 · 1–4</td><td>Slack along the fibre against across it: start and clamp of the learned ratio.</td></tr>
+          <tr><td><code>_FACE_BINS_A</code> · <code>_PRIOR_CONTINUE</code></td><td class="v">0, 150, 300, 500, 750+ · 0.8, 0.75, 0.15, 0.05, 0.05</td><td>Depth bins of a tip below the face (lower edges; the last is open-ended) and the starting share of tips in each that continue.</td></tr>
+          <tr><td><code>_PRIOR_WEIGHT</code></td><td class="v">20</td><td>Weight of that starting curve against the counts learned on the interface.</td></tr>
+          <tr><td><code>_JOIN_ROUNDS</code></td><td class="v">2</td><td>Decide, warp on the joins, decide again (<code>pipeline/core.py</code>).</td></tr>
           <tr class="group"><th colspan="3">Warp and QC (pipeline/stitcher.py, transform/warp.py)</th></tr>
           <tr><td><code>warp_eps</code></td><td class="v">0.05</td><td>Lowest det J allowed.</td></tr>
           <tr><td><code>warp_grid_n</code> · <code>warp_pad</code></td><td class="v">48 · 0.1</td><td>Check grid and its padding.</td></tr>
           <tr><td>smoothing ladder</td><td class="v">0, 1, 5, 20, 100</td><td><code>_DEFAULT_SMOOTHINGS</code>, in ρ units.</td></tr>
           <tr><td><code>tangent_step</code> · <code>tangent_min_xy</code></td><td class="v">0.2 · 0.2</td><td>Step of the tangent points; least in-plane direction to use a pair.</td></tr>
-          <tr><td><code>qc_min_match_fraction</code></td><td class="v">0.3</td><td>Least match fraction to accept and to chain; also the rescue's trigger.</td></tr>
+          <tr><td><code>qc_min_match_fraction</code></td><td class="v">0.3</td><td>Least match fraction of the joins to accept and to chain; also the rescue's trigger, read on stage 1's first pass.</td></tr>
           <tr><td><code>qc_max_shift_incoherence_rho</code></td><td class="v">2.5</td><td>Largest shift spread to accept and to chain.</td></tr>
           <tr><td><code>qc_max_tangent_deg</code></td><td class="v">20.0</td><td>Kept for compatibility; not used as a gate.</td></tr>
           <tr class="group"><th colspan="3">Rescue and scale gate (pipeline/core.py, pipeline/stitcher.py)</th></tr>
@@ -1216,8 +1277,8 @@ pandorica stitch --input-dir path/to/sections --save-inspect --trim-to-mts --dev
   </section>
 
   <footer>
-    <p>Plain-language tour: <a href="../pandorica/stitch/HOW_IT_WORKS.md"><code>HOW_IT_WORKS.md</code></a>. Reference and related work: <a href="../pandorica/stitch/README.md"><code>pandorica/stitch/README.md</code></a>. Change log: <a href="../HISTORY.md"><code>HISTORY.md</code></a>. Napari validator: <a href="../pandorica/napari/README.md"><code>pandorica/napari/README.md</code></a>.</p>
-    <p>The diagrams are drawn by hand in this page from the code at commit <code>bc7b222</code>; the sketches and the support plot are illustrations, not computed data.</p>
+    <p>Plain-language tour: <a href="../pandorica/stitch/HOW_IT_WORKS.md"><code>HOW_IT_WORKS.md</code></a>. Reference and related work: <a href="../pandorica/stitch/README.md"><code>pandorica/stitch/README.md</code></a>. Change log: <a href="../CHANGELOG.md"><code>CHANGELOG.md</code></a>. Napari validator: <a href="../pandorica/napari/README.md"><code>pandorica/napari/README.md</code></a>.</p>
+    <p>The diagrams are drawn by hand in this page from the code of pandorica 1.6.0; the sketches and the support plot are illustrations, not computed data.</p>
   </footer>
 </div>
 </body>
