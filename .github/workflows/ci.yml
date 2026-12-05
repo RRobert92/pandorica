@@ -68,18 +68,20 @@ jobs:
   pypi:
     needs: [release-check, build]
     runs-on: ubuntu-latest
-    # PyPI trusts this repository, workflow file and environment (trusted publishing): no token is stored
     environment:
       name: pypi
       url: https://pypi.org/project/pandorica/${{ needs.release-check.outputs.version }}/
-    permissions:
-      id-token: write
     steps:
       - uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          # PyPI API token, an organization secret
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          # signed attestations need trusted publishing; with a token they would be skipped with a warning
+          attestations: false
 
   github-release:
     needs: [release-check, pypi]

@@ -104,10 +104,10 @@ A release happens when a new version reaches `main`:
 2. Move the notes under `## [Unreleased]` in CHANGELOG.md to a
    `## [X.Y.Z] — YYYY-MM-DD` section, and set `date-released` in CITATION.cff.
 3. Merge to `main`. After the tests pass, CI sees that PyPI does not have the
-   version yet, builds it, publishes it to PyPI (trusted publishing, no stored
-   token), tags it `vX.Y.Z` and makes a GitHub release with that CHANGELOG
-   section as its notes. A merge that does not change the version publishes
-   nothing.
+   version yet, builds it, publishes it to PyPI with the `PYPI_API_TOKEN`
+   organization secret, tags it `vX.Y.Z` and makes a GitHub release with that
+   CHANGELOG section as its notes. A merge that does not change the version
+   publishes nothing.
 
 ## Contact
 
