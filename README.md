@@ -11,9 +11,10 @@ Analytical tools for electron microscopy.
 
 Status (2026-12-05): version 1.6.0 is measured against one curated ground truth, an expert-reviewed
 five-section Amira stitch: the stitcher finds 96% of its microtubule joins (F1 0.928, up from 0.787 in 1.5.0).
-More curated stacks are needed before the numbers can be called general. The latest PyPI release is 1.5.0
-(8 Jun 2026). Open: how to credit the Bepler group's origin of the stitching work; four dependency pull
-requests, and GitHub security alerts for Pillow, filelock, nbconvert, setuptools, soupsieve and tornado.
+More curated stacks are needed before the numbers can be called general. A new version is published to
+PyPI automatically when it reaches main. Open: how to credit the Bepler group's origin of the stitching
+work; four dependency pull requests, and GitHub security alerts for Pillow, filelock, nbconvert,
+setuptools, soupsieve and tornado.
 
 ## Bundled tools
 

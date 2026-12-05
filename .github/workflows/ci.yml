@@ -5,7 +5,10 @@ on:
   pull_request:
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # never cancel a run on main: it may be publishing a release
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -20,3 +23,76 @@ jobs:
       # tests marked `data` need the private FemalePN stack (PANDORICA_TEST_DATA) and skip here
       - run: uv run pytest -q
       - run: python scripts/sync_version.py --check
+
+  # Release: on main, a version in pandorica/_version.py that PyPI does not have yet is built,
+  # published to PyPI and tagged as a GitHub release, after the tests pass.
+  release-check:
+    if: github.event_name == 'push'
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      new: ${{ steps.check.outputs.new }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: check
+        run: |
+          version=$(sed -nE 's/^version = "([0-9A-Za-z.+!-]+)"$/\1/p' pandorica/_version.py)
+          test -n "$version" || { echo "::error::no version found in pandorica/_version.py"; exit 1; }
+          code=$(curl -sS -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/pandorica/$version/json")
+          case "$code" in
+            200) new=false; echo "pandorica $version is already on PyPI: nothing to release" ;;
+            404) new=true ;;
+            *) echo "::error::PyPI answered HTTP $code"; exit 1 ;;
+          esac
+          if [ "$new" = true ] && ! grep -qF "## [$version]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## [$version]' section"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: release-check
+    if: needs.release-check.outputs.new == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv build
+      - run: uvx twine check --strict dist/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+
+  pypi:
+    needs: [release-check, build]
+    runs-on: ubuntu-latest
+    # PyPI trusts this repository, workflow file and environment (trusted publishing): no token is stored
+    environment:
+      name: pypi
+      url: https://pypi.org/project/pandorica/${{ needs.release-check.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    needs: [release-check, pypi]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          VERSION: ${{ needs.release-check.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v head="## [$VERSION]" 'index($0, head) == 1 {on = 1; next} on && /^## \[/ {exit} on' \
+            CHANGELOG.md > notes.md
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "pandorica $VERSION" \
+            --notes-file notes.md

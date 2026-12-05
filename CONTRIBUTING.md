@@ -95,6 +95,20 @@ merging.
 - Changes that relicense the project, remove the noncommercial restriction,
   or strip the `Required Notice:` lines from `LICENSE`.
 
+## Releasing (maintainer)
+
+A release happens when a new version reaches `main`:
+
+1. Set the version in `pandorica/_version.py` and run `python scripts/sync_version.py`
+   (the pre-commit hook does this) so README.md and CITATION.cff follow it.
+2. Move the notes under `## [Unreleased]` in CHANGELOG.md to a
+   `## [X.Y.Z] — YYYY-MM-DD` section, and set `date-released` in CITATION.cff.
+3. Merge to `main`. After the tests pass, CI sees that PyPI does not have the
+   version yet, builds it, publishes it to PyPI (trusted publishing, no stored
+   token), tags it `vX.Y.Z` and makes a GitHub release with that CHANGELOG
+   section as its notes. A merge that does not change the version publishes
+   nothing.
+
 ## Contact
 
 For licensing questions, see [COMMERCIAL.md](COMMERCIAL.md). For everything
